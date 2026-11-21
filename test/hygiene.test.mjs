@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const files = ['index.html', 'style.css', 'src/ssa.js', 'app.js', 'README.md', 'package.json']
+  .map(f => path.join(dir, f));
+const read = f => readFileSync(f, 'utf8');
+
+const EM_DASH = '\u2014';
+const EN_DASH = '\u2013';
+
+for (const f of files) {
+  test(path.basename(f) + ' has no em dash', () => {
+    assert.ok(!read(f).includes(EM_DASH), 'em dash found in ' + f);
+  });
+  test(path.basename(f) + ' has no en dash', () => {
+    assert.ok(!read(f).includes(EN_DASH), 'en dash found in ' + f);
+  });
+  test(path.basename(f) + ' has no smooth scrolling', () => {
+    assert.ok(!new RegExp('scroll' + '-behavior' + '\\s*:\\s*smooth', 'i').test(read(f)), 'smooth scroll found in ' + f);
+  });
+}
+
+test('index.html carries a CSP meta policy', () => {
+  const html = read(path.join(dir, 'index.html'));
+  assert.ok(/http-equiv="Content-Security-Policy"/i.test(html));
+});
+test('CSP forbids remote scripts', () => {
+  const html = read(path.join(dir, 'index.html'));
+  const csp = /http-equiv="Content-Security-Policy"[^>]*content="([^"]+)"/i.exec(html)[1];
+  assert.ok(csp.includes("script-src 'self'"));
+  assert.ok(csp.includes("default-src 'none'"));
+});
+test('no external URLs in shipped files', () => {
+  for (const f of [path.join(dir, 'index.html'), path.join(dir, 'style.css'), path.join(dir, 'app.js')]) {
+    assert.ok(!/https?:\/\//.test(read(f)), 'external URL in ' + f);
+  }
+});
+test('all scripts are local files', () => {
+  const html = read(path.join(dir, 'index.html'));
+  for (const m of html.matchAll(/<script[^>]*src="([^"]+)"/g)) {
+    assert.ok(!/^[a-z]+:/.test(m[1]) && !m[1].startsWith('//'), 'remote script ' + m[1]);
+  }
+});
+test('app never assigns innerHTML', () => {
+  const app = read(path.join(dir, 'app.js'));
+  assert.ok(!/innerHTML\s*=/.test(app));
+});
+test('app renders user text via textContent', () => {
+  const app = read(path.join(dir, 'app.js'));
+  assert.ok(app.includes('textContent'));
+});
+test('html has a viewport meta', () => {
+  assert.ok(/name="viewport"/.test(read(path.join(dir, 'index.html'))));
+});
+test('html lang attribute set', () => {
+  assert.ok(/<html lang="en"/.test(read(path.join(dir, 'index.html'))));
+});
+test('buttons declare type attribute', () => {
+  const html = read(path.join(dir, 'index.html'));
+  for (const m of html.matchAll(/<button\b[^>]*>/g)) {
+    assert.ok(/type="button"/.test(m[0]), 'button missing type: ' + m[0]);
+  }
+});
+test('form controls have labels', () => {
+  const html = read(path.join(dir, 'index.html'));
+  const labelFor = [...html.matchAll(/<label[^>]*for="([^"]+)"/g)].map(m => m[1]);
+  for (const id of ['source', 'fn-select', 'args-input', 'shortcuts-enabled']) {
+    assert.ok(labelFor.includes(id) || html.includes('id="' + id + '" aria-label'),
+      'no label for ' + id);
+  }
+});
+test('focus visible styling exists for WCAG 2.4.7', () => {
+  const css = read(path.join(dir, 'style.css'));
+  assert.ok(css.includes(':focus-visible'));
+});
+test('tab panels use tab and tabpanel roles', () => {
+  const html = read(path.join(dir, 'index.html'));
+  assert.ok(html.includes('role="tab"'));
+  assert.ok(html.includes('role="tabpanel"'));
+  assert.ok(html.includes('role="tablist"'));
+});
+test('badge announces status politely', () => {
+  const html = read(path.join(dir, 'index.html'));
+  assert.ok(/aria-live="polite"/.test(html));
+});
+test('error region is an alert', () => {
+  const html = read(path.join(dir, 'index.html'));
+  assert.ok(/role="alert"/.test(html));
+});
+test('no AI or generator mentions in shipped source', () => {
+  const banned = new RegExp('\\b(' + ['chat' + 'gp' + 't', 'open' + 'ai', 'anthro' + 'pic',
+    'cla' + 'ude', 'copi' + 'lot', 'generated ' + 'by', 'powered ' + 'by ai'].join('|') + ')\\b', 'i');
+  for (const f of files) {
+    assert.ok(!banned.test(read(f)), 'AI mention in ' + f);
+  }
+});
+test('package test script uses node test runner', () => {
+  const pkg = JSON.parse(read(path.join(dir, 'package.json')));
+  assert.ok(pkg.scripts.test.includes('node --test'));
+});
+test('no node_modules required by source', () => {
+  const src = read(path.join(dir, 'src/ssa.js')) + read(path.join(dir, 'app.js'));
+  assert.ok(!/from\s+['"](?!\.\/)[^'"]+['"]/.test(src), 'bare module import found');
+});

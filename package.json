@@ -1,0 +1,10 @@
+{
+  "name": "ssa-wasm-forge",
+  "version": "1.0.0",
+  "description": "Browser workbench that lowers a small i32 language to SSA form, optimizes it, and emits a validated WebAssembly module",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test --test-reporter=spec test/"
+  },
+  "license": "MIT"
+}

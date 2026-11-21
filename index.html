@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>SSA Wasm Forge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>SSA Wasm Forge</h1>
+  <div class="verdict" id="verify-badge" role="status" aria-live="polite">not compiled</div>
+</header>
+
+<nav class="controls" aria-label="Compiler controls">
+  <div class="presets" id="presets" role="group" aria-label="Example programs"></div>
+  <div class="actions">
+    <button id="btn-compile" type="button">Compile</button>
+    <button id="btn-run" type="button">Run check</button>
+    <button id="btn-wasm" type="button">Export .wasm</button>
+    <button id="btn-wat" type="button">Export .wat</button>
+    <button id="btn-report" type="button">Report</button>
+    <label class="shortcut-toggle" for="shortcuts-enabled">
+      <input type="checkbox" id="shortcuts-enabled" checked>
+      <span>Shortcuts</span>
+    </label>
+  </div>
+</nav>
+
+<main class="panels">
+  <section class="editor-pane" aria-label="Source editor">
+    <label class="pane-label" for="source">Source</label>
+    <textarea id="source" spellcheck="false" rows="18" aria-describedby="err"></textarea>
+    <div id="err" class="err" role="alert"></div>
+    <div class="runbox" aria-label="Differential run">
+      <label for="fn-select">Function</label>
+      <select id="fn-select"></select>
+      <label for="args-input">Arguments</label>
+      <input id="args-input" type="text" value="5, 2" inputmode="text">
+      <div id="run-result" class="run-result">run a function to compare engines</div>
+    </div>
+  </section>
+
+  <section class="view-pane" aria-label="Compiler output">
+    <div class="tabs" role="tablist" aria-label="Compiler stages">
+      <button class="tab active" role="tab" id="tab-cfg" aria-selected="true" aria-controls="pane-cfg" data-tab="cfg" type="button">CFG</button>
+      <button class="tab" role="tab" id="tab-ssa" aria-selected="false" aria-controls="pane-ssa" data-tab="ssa" type="button">SSA</button>
+      <button class="tab" role="tab" id="tab-opt" aria-selected="false" aria-controls="pane-opt" data-tab="opt" type="button">Optimized</button>
+      <button class="tab" role="tab" id="tab-wat" aria-selected="false" aria-controls="pane-wat" data-tab="wat" type="button">WAT</button>
+      <button class="tab" role="tab" id="tab-bin" aria-selected="false" aria-controls="pane-bin" data-tab="bin" type="button">Binary</button>
+    </div>
+    <pre class="stage" id="pane-cfg" role="tabpanel" aria-labelledby="tab-cfg" tabindex="0"></pre>
+    <pre class="stage hidden" id="pane-ssa" role="tabpanel" aria-labelledby="tab-ssa" tabindex="0"></pre>
+    <pre class="stage hidden" id="pane-opt" role="tabpanel" aria-labelledby="tab-opt" tabindex="0"></pre>
+    <pre class="stage hidden" id="pane-wat" role="tabpanel" aria-labelledby="tab-wat" tabindex="0"></pre>
+    <pre class="stage hidden" id="pane-bin" role="tabpanel" aria-labelledby="tab-bin" tabindex="0"></pre>
+    <div class="stats" id="stats" aria-label="Optimization statistics"></div>
+  </section>
+</main>
+
+<footer class="statusbar" id="status">ready</footer>
+
+<script src="src/ssa.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
