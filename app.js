@@ -2,7 +2,8 @@
 'use strict';
 /* The engine arrives as window.SSA from the classic script tag so the
    page also works from file:// where module scripts are blocked. */
-const { PRESETS, compile, interpret } = window.SSA;
+const { PRESETS, PASS_DEFS, OPT_LEVELS, compile, interpret, cfgGraph, phiCopies,
+  diffLines, encodeState, decodeState, buildReport, fnv1a, instrText } = window.SSA;
 
 const $ = id => document.getElementById(id);
 const sourceEl = $('source');
@@ -15,19 +16,85 @@ const fnSelect = $('fn-select');
 const argsInput = $('args-input');
 const presetsEl = $('presets');
 const shortcutToggle = $('shortcuts-enabled');
+const savingsEl = $('savings');
+const levelSelect = $('opt-level');
+const graphHost = $('graph-host');
+const blockDetail = $('block-detail');
+const graphFnSelect = $('graph-fn');
+const verifySummary = $('verify-summary');
+const verifyTable = $('verify-table');
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const loc = () => (typeof location !== 'undefined' ? location : null);
 
 let compiled = null;
+let compiledSource = '';
 let wasmInstance = null;
 let activeTab = 'cfg';
 let verifyCache = { key: null, ok: null, detail: '' };
 let runGen = 0;
+let verifyGen = 0;
+let variants = {};
+let verifyMatrix = [];
+let graphMode = 'cfg';
+let graphFn = null;
+let selectedBlock = null;
 
 /* IR budget errors mean the program did not terminate inside the
    interpreter's safety bound; running the wasm copy then could hang the
    page, so it is skipped instead. */
 const isBudgetError = msg => /step limit|call depth/.test(String(msg));
 
-const TABS = ['cfg', 'ssa', 'opt', 'wat', 'bin'];
+const TABS = ['cfg', 'ssa', 'opt', 'wat', 'bin', 'passes', 'graph', 'verify'];
+
+/* ------------------------------------------------------------------ *
+ * Optimization pass selection
+ * ------------------------------------------------------------------ */
+const passInputs = PASS_DEFS.map(p => $('pass-' + p.id));
+
+function chosenPasses() {
+  const on = new Set(PASS_DEFS.filter((p, i) => passInputs[i].checked).map(p => p.id));
+  return PASS_DEFS.filter(p => on.has(p.id)).map(p => p.id);
+}
+
+function setPassChecks(passes) {
+  const set = new Set(passes);
+  PASS_DEFS.forEach((p, i) => { passInputs[i].checked = set.has(p.id); });
+  syncLevelSelect();
+}
+
+function syncLevelSelect() {
+  const cur = chosenPasses();
+  const match = Object.keys(OPT_LEVELS).find(l =>
+    OPT_LEVELS[l].length === cur.length && OPT_LEVELS[l].every(p => cur.includes(p)));
+  levelSelect.value = match || 'custom';
+}
+
+for (const input of passInputs) {
+  input.addEventListener('change', () => { syncLevelSelect(); doCompile(); });
+}
+levelSelect.addEventListener('change', () => {
+  if (OPT_LEVELS[levelSelect.value]) setPassChecks(OPT_LEVELS[levelSelect.value]);
+  doCompile();
+});
+
+/* ------------------------------------------------------------------ *
+ * URL hash state: share links and refreshes restore source, passes
+ * and the active tab.
+ * ------------------------------------------------------------------ */
+function writeHash() {
+  const l = loc();
+  if (!l) return;
+  try {
+    l.hash = encodeState({ source: sourceEl.value, passes: chosenPasses(), tab: activeTab });
+  } catch (e) { /* a locked-down location object must not break compiles */ }
+}
+
+function readHash() {
+  const l = loc();
+  if (!l || !l.hash) return null;
+  try { return decodeState(l.hash); } catch (e) { return null; }
+}
 
 /* Preset chips */
 const chipEls = [];
@@ -67,26 +134,59 @@ function hexDump(bytes) {
 
 function doCompile() {
   try {
-    compiled = compile(sourceEl.value);
+    compiled = compile(sourceEl.value, { passes: chosenPasses() });
+    compiledSource = sourceEl.value;
     wasmInstance = null;
+    variants = {};
+    verifyMatrix = [];
+    selectedBlock = null;
     setErr('');
     statusEl.textContent = 'compiled: ' + compiled.bytes.length + ' byte module';
     renderStages();
+    renderSavings();
+    renderPasses();
     renderFns();
+    renderGraphFns();
+    renderGraph();
     renderVerify();
     renderRun();
+    scheduleMatrix();
+    writeHash();
   } catch (e) {
     compiled = null;
     wasmInstance = null;
+    variants = {};
+    verifyMatrix = [];
     setErr(e.message);
     statusEl.textContent = 'compile failed';
-    for (const t of TABS) $('pane-' + t).textContent = '';
+    for (const t of ['cfg', 'ssa', 'opt', 'wat', 'bin']) $('pane-' + t).textContent = '';
+    $('pane-passes').replaceChildren();
+    graphHost.replaceChildren();
+    blockDetail.textContent = 'select a block to inspect its instructions, phis and emitted copy bytes';
+    verifySummary.textContent = 'compile to run the cross-level differential verifier';
+    verifyTable.replaceChildren();
+    savingsEl.textContent = '';
     statsEl.textContent = '';
     badge.textContent = 'not compiled';
     badge.className = 'verdict';
     runResultEl.textContent = 'run a function to compare engines';
     runResultEl.className = 'run-result';
+    writeHash();
   }
+}
+
+function pct(part, whole) {
+  if (!whole) return '0';
+  return (100 * (whole - part) / whole).toFixed(1).replace(/\.0$/, '');
+}
+
+function renderSavings() {
+  if (!compiled) { savingsEl.textContent = ''; return; }
+  const before = compiled.preCount.instrs + compiled.preCount.phis;
+  const after = compiled.postCount.instrs + compiled.postCount.phis;
+  const bBefore = compiled.unoptBytes.length, bAfter = compiled.bytes.length;
+  savingsEl.textContent = 'instrs ' + before + ' \u2192 ' + after + ' (-' + pct(after, before) +
+    '%)  wasm ' + bBefore + ' \u2192 ' + bAfter + ' B (-' + pct(bAfter, bBefore) + '%)';
 }
 
 function renderStages() {
@@ -98,8 +198,74 @@ function renderStages() {
   $('pane-bin').textContent = hexDump(compiled.bytes);
   const s = compiled.stats;
   statsEl.textContent = 'folded ' + s.folded + ', copies ' + s.copied +
+    ', algebra ' + s.algebra + ', cse ' + s.cse +
     ', dead instrs ' + s.deadInstrs + ', dead phis ' + s.deadPhis +
     ', const branches ' + s.constBranches;
+}
+
+/* ------------------------------------------------------------------ *
+ * Pass-by-pass diff inspector
+ * ------------------------------------------------------------------ */
+function renderPasses() {
+  const host = $('pane-passes');
+  host.replaceChildren();
+  if (!compiled) return;
+  if (!compiled.passTrace.length) {
+    const note = document.createElement('div');
+    note.className = 'pass-note';
+    note.textContent = 'no passes enabled: this is the unoptimized IR (' +
+      compiled.postCount.instrs + ' instrs, ' + compiled.postCount.phis + ' phis)';
+    host.appendChild(note);
+    return;
+  }
+  const intro = document.createElement('div');
+  intro.className = 'pass-note';
+  intro.textContent = 'each pass runs in canonical order; -' + pct(
+    compiled.postCount.instrs + compiled.postCount.phis,
+    compiled.preCount.instrs + compiled.preCount.phis) +
+    '% instructions and -' + pct(compiled.bytes.length, compiled.unoptBytes.length) +
+    '% wasm bytes versus unoptimized';
+  host.appendChild(intro);
+  compiled.passTrace.forEach((step, i) => {
+    const card = document.createElement('div');
+    card.className = 'pass-card';
+    const head = document.createElement('div');
+    head.className = 'pass-head';
+    const b4 = step.before.counts, af = step.after.counts;
+    const bi = b4.instrs + b4.phis, ai = af.instrs + af.phis;
+    head.textContent = (i + 1) + '. ' + step.name + '   ' + bi + ' \u2192 ' + ai +
+      ' instrs' + (bi !== ai ? ' (-' + pct(ai, bi) + '%)' : ' (no change)');
+    card.appendChild(head);
+    const ops = diffLines(step.before.text.join('\n'), step.after.text.join('\n'));
+    const view = document.createElement('pre');
+    view.className = 'diff';
+    const ctxBuf = [];
+    const addLine = (cls, text) => {
+      const el = document.createElement('div');
+      el.className = 'dl ' + cls;
+      el.textContent = text;
+      view.appendChild(el);
+    };
+    const flushCtx = tail => {
+      /* Long unchanged runs collapse to a few context lines plus a
+         skip note so the changed lines stay the focus. */
+      const cap = tail ? 3 : 2;
+      const keep = ctxBuf.length <= cap + 2 ? ctxBuf : (tail ? ctxBuf.slice(0, cap) : ctxBuf.slice(-cap));
+      for (const line of keep) addLine('ctx', '  ' + line);
+      if (ctxBuf.length > keep.length) {
+        addLine('ctx skip', '\u22ee ' + (ctxBuf.length - keep.length) + ' unchanged lines');
+      }
+      ctxBuf.length = 0;
+    };
+    for (const op of ops) {
+      if (op.t === ' ') { ctxBuf.push(op.x); continue; }
+      flushCtx(false);
+      addLine(op.t === '+' ? 'add' : 'del', op.t + ' ' + op.x);
+    }
+    flushCtx(true);
+    card.appendChild(view);
+    host.appendChild(card);
+  });
 }
 
 function renderFns() {
@@ -255,6 +421,321 @@ async function renderRun() {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Interactive CFG / dominator tree SVG view
+ * ------------------------------------------------------------------ */
+function renderGraphFns() {
+  graphFnSelect.textContent = '';
+  if (!compiled) return;
+  for (const f of compiled.cfg.functions) {
+    const o = document.createElement('option');
+    o.value = f.fn.name;
+    o.textContent = f.fn.name + '(' + f.fn.params.join(', ') + ')';
+    graphFnSelect.appendChild(o);
+  }
+  if (!compiled.cfg.functions.some(f => f.fn.name === graphFn)) {
+    graphFn = compiled.cfg.functions[0].fn.name;
+  }
+  graphFnSelect.value = graphFn;
+}
+
+graphFnSelect.addEventListener('change', () => { graphFn = graphFnSelect.value; selectedBlock = null; renderGraph(); });
+$('graph-mode-cfg').addEventListener('click', () => { graphMode = 'cfg'; syncGraphModes(); renderGraph(); });
+$('graph-mode-dom').addEventListener('click', () => { graphMode = 'dom'; syncGraphModes(); renderGraph(); });
+function syncGraphModes() {
+  $('graph-mode-cfg').classList.toggle('active', graphMode === 'cfg');
+  $('graph-mode-dom').classList.toggle('active', graphMode === 'dom');
+}
+
+const NW = 168, NH = 58, GX = 210, GY = 96;
+
+function layoutGraph(g, mode) {
+  /* Layered layout: x is the depth (BFS from entry for flow view,
+     idom chain length for the dominator tree), y the slot inside the
+     depth level. */
+  const depth = new Map();
+  if (mode === 'dom') {
+    const d = b => {
+      if (b.id === g.entry) return 0;
+      const p = g.blocks.find(x => x.id === b.idom);
+      return p ? 1 + d(p) : 0;
+    };
+    for (const b of g.blocks) if (!b.unreachable) depth.set(b.id, d(b));
+  } else {
+    const seen = new Set([g.entry]);
+    const queue = [g.entry];
+    depth.set(g.entry, 0);
+    while (queue.length) {
+      const id = queue.shift();
+      const b = g.blocks[id];
+      for (const s of b.succs) {
+        if (!seen.has(s)) { seen.add(s); depth.set(s, depth.get(id) + 1); queue.push(s); }
+      }
+    }
+  }
+  const slots = new Map();
+  const pos = new Map();
+  for (const b of g.blocks) {
+    if (b.unreachable) continue;
+    const dep = depth.get(b.id) || 0;
+    const slot = slots.get(dep) || 0;
+    slots.set(dep, slot + 1);
+    pos.set(b.id, { x: 24 + dep * GX, y: 20 + slot * GY, depth: dep });
+  }
+  const w = 48 + Math.max(...[...pos.values()].map(p => p.x)) + NW;
+  const h = 40 + Math.max(...[...pos.values()].map(p => p.y)) + NH + 24;
+  return { pos, w, h };
+}
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+function edgePath(p1, p2, back) {
+  const x1 = p1.x + NW / 2, y1 = p1.y + NH;
+  const x2 = p2.x + NW / 2, y2 = p2.y;
+  if (back) {
+    const rx = Math.max(p1.x, p2.x) + NW + 46;
+    return 'M ' + (p1.x + NW) + ' ' + (p1.y + NH / 2) +
+      ' C ' + rx + ' ' + (p1.y + NH / 2) + ' ' + rx + ' ' + (p2.y + NH / 2) +
+      ' ' + (p2.x + NW) + ' ' + (p2.y + NH / 2);
+  }
+  return 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + 42) + ' ' + x2 + ' ' + (y2 - 42) + ' ' + x2 + ' ' + y2;
+}
+
+function renderGraph() {
+  graphHost.replaceChildren();
+  if (!compiled) { blockDetail.textContent = 'compile to see the graph'; return; }
+  const f = compiled.cfg.functions.find(x => x.fn.name === graphFn) || compiled.cfg.functions[0];
+  const g = cfgGraph(f);
+  const { pos, w, h } = layoutGraph(g, graphMode);
+  const svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, width: w, height: h, class: 'cfg-svg', role: 'img' });
+  const defs = svgEl('defs', {});
+  const marker = svgEl('marker', {
+    id: 'arr', viewBox: '0 0 10 10', refX: '9', refY: '5',
+    markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse'
+  });
+  marker.appendChild(svgEl('path', { d: 'M 0 0 L 10 5 L 0 10 z', class: 'arr-fill' }));
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  const edges = graphMode === 'dom' ? g.domEdges.map(e => ({ ...e, kind: 'dom' })) : g.edges;
+  for (const e of edges) {
+    const p1 = pos.get(e.from), p2 = pos.get(e.to);
+    if (!p1 || !p2) continue;
+    const back = graphMode === 'cfg' && p2.depth <= p1.depth;
+    const path = svgEl('path', {
+      d: edgePath(p1, p2, back),
+      class: 'edge' + (back ? ' back' : '') + (e.kind === 'dom' ? ' dom' : ''),
+      'marker-end': 'url(#arr)'
+    });
+    svg.appendChild(path);
+    if (e.kind === 'true' || e.kind === 'false') {
+      const mx = (p1.x + NW / 2 + p2.x + NW / 2) / 2;
+      const my = (p1.y + NH + p2.y) / 2;
+      const t = svgEl('text', { x: mx + (e.kind === 'false' ? 8 : -8), y: my, class: 'edge-label' });
+      t.textContent = e.kind === 'true' ? 'T' : 'F';
+      svg.appendChild(t);
+    }
+  }
+  for (const b of g.blocks) {
+    if (b.unreachable) continue;
+    const p = pos.get(b.id);
+    const grp = svgEl('g', { class: 'node' + (b.id === selectedBlock ? ' sel' : '') + (b.phis ? ' hasphi' : ''), 'data-block': b.id, tabindex: '0', role: 'button' });
+    grp.appendChild(svgEl('rect', { x: p.x, y: p.y, width: NW, height: NH, rx: 7 }));
+    const title = svgEl('text', { x: p.x + 10, y: p.y + 19, class: 'node-title' });
+    title.textContent = 'b' + b.id + ' ' + b.label;
+    grp.appendChild(title);
+    const sub = svgEl('text', { x: p.x + 10, y: p.y + 36, class: 'node-sub' });
+    sub.textContent = b.instrs + ' instr' + (b.phis ? '  ' + b.phis + ' phi' : '');
+    grp.appendChild(sub);
+    if (b.id === g.entry) {
+      const tag = svgEl('text', { x: p.x + 10, y: p.y + 51, class: 'node-tag' });
+      tag.textContent = 'entry';
+      grp.appendChild(tag);
+    } else if (b.phis) {
+      const tag = svgEl('text', { x: p.x + 10, y: p.y + 51, class: 'node-tag phi-tag' });
+      tag.textContent = 'phi copies on ' + b.preds.length + ' edges';
+      grp.appendChild(tag);
+    }
+    grp.addEventListener('click', () => { selectedBlock = b.id === selectedBlock ? null : b.id; renderGraph(); });
+    grp.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectedBlock = b.id; renderGraph(); }
+    });
+    svg.appendChild(grp);
+  }
+  graphHost.appendChild(svg);
+  renderBlockDetail(f, g);
+}
+
+function renderBlockDetail(f, g) {
+  blockDetail.replaceChildren();
+  if (selectedBlock === null) {
+    blockDetail.textContent = 'select a block to inspect its instructions, phis and emitted copy bytes';
+    return;
+  }
+  const b = f.blocks[selectedBlock];
+  const gb = g.blocks[selectedBlock];
+  if (!b) { blockDetail.textContent = 'no such block'; return; }
+  const lines = [];
+  lines.push('block ' + b.id + ' "' + b.label + '"' + (b.unreachable ? ' [unreachable]' : ''));
+  lines.push('preds [' + b.preds.join(', ') + ']  succs [' + b.succs.join(', ') + ']  idom ' +
+    (gb && gb.idom >= 0 ? 'b' + gb.idom : 'none') +
+    '  df [' + ((g.df && g.df[b.id]) || []).join(', ') + ']');
+  for (const phi of b.phis) {
+    lines.push('phi ' + phi.ssa + ' = ' +
+      [...phi.args.entries()].map(([p, v]) => v + ' @b' + p).join(', '));
+  }
+  for (const ins of b.instrs) {
+    if (!ins.removed) lines.push('  ' + instrText(ins));
+  }
+  if (b.term) {
+    const t = b.term;
+    lines.push('  ' + (t.type === 'br' ? 'br ' + t.cond + ' ? b' + t.then + ' : b' + t.else
+      : t.type === 'jmp' ? 'jmp b' + t.target
+      : t.type === 'ret' ? 'ret ' + t.value : t.type));
+  }
+  const text = document.createElement('pre');
+  text.className = 'bd-ir';
+  text.textContent = lines.join('\n');
+  blockDetail.appendChild(text);
+
+  /* Phi copies: the exact locals and opcodes the emitter writes for
+     this block's phis on each predecessor edge. */
+  const copies = phiCopies(f).filter(c => c.block === b.id);
+  if (copies.length) {
+    const head = document.createElement('div');
+    head.className = 'bd-head';
+    head.textContent = 'phi copies emitted per incoming edge (wasm bytes: local.get 0x20, local.set 0x21)';
+    blockDetail.appendChild(head);
+    for (const edge of copies) {
+      const card = document.createElement('div');
+      card.className = 'phi-edge';
+      const eh = document.createElement('div');
+      eh.className = 'phi-edge-head';
+      eh.textContent = 'edge b' + edge.pred + ' \u2192 b' + edge.block;
+      card.appendChild(eh);
+      for (const c of edge.copies) {
+        const row = document.createElement('div');
+        row.className = 'phi-row';
+        const name = document.createElement('span');
+        name.className = 'phi-name';
+        name.textContent = c.to + ' <- ' + (c.from === null ? '(poison)' : c.from);
+        const wat = document.createElement('span');
+        wat.className = 'phi-wat';
+        wat.textContent = c.from === null
+          ? 'local.set $' + c.to + ' (l' + c.toLocal + ')'
+          : 'local.get $' + c.from + ' (l' + c.fromLocal + ')  local.set $' + c.to + ' (l' + c.toLocal + ')';
+        const hex = document.createElement('span');
+        hex.className = 'phi-hex';
+        hex.textContent = [...c.getBytes, ...c.setBytes].map(x => x.toString(16).padStart(2, '0')).join(' ');
+        row.appendChild(name); row.appendChild(wat); row.appendChild(hex);
+        card.appendChild(row);
+      }
+      blockDetail.appendChild(card);
+    }
+  } else if (b.phis.length === 0) {
+    const none = document.createElement('div');
+    none.className = 'bd-note';
+    none.textContent = 'no live phis in this block';
+    blockDetail.appendChild(none);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Cross-level differential verifier: O0 interpreter ground truth vs
+ * real WebAssembly execution of the O0, O1 and O2 modules.
+ * ------------------------------------------------------------------ */
+async function variantFor(level) {
+  if (!variants[level]) variants[level] = compile(compiledSource, { level });
+  return variants[level];
+}
+
+async function scheduleMatrix() {
+  const my = ++verifyGen;
+  if (!compiled) return;
+  verifySummary.textContent = 'verifying across O0, O1 and O2...';
+  verifyTable.replaceChildren();
+  const fns = compiled.cfg.functions.filter(f => f.fn.exported);
+  if (!fns.length) {
+    verifySummary.textContent = 'no exported functions to verify';
+    return;
+  }
+  try {
+    const ground = await variantFor('O0');
+    const inst = {};
+    for (const lvl of ['O0', 'O1', 'O2']) {
+      const v = await variantFor(lvl);
+      inst[lvl] = { v, wasm: (await WebAssembly.instantiate(v.bytes)).instance };
+    }
+    if (my !== verifyGen) return;
+    const pool = [0, 1, -1, 5, -4, 3, 7, 9, 12, -2, 100, 6];
+    const argSetsFor = n => Array.from({ length: n === 0 ? 1 : 5 },
+      (_, i) => Array.from({ length: n }, (_, j) => pool[(i * 3 + j) % pool.length]));
+    const rows = [];
+    let total = 0, bad = 0, skipped = 0;
+    for (const f of fns) {
+      for (const lvl of ['O0', 'O1', 'O2']) {
+        let checks = 0, fails = 0, skip = 0;
+        for (const args of argSetsFor(f.fn.params.length)) {
+          let gv, gerr = false, budget = false;
+          try { gv = interpret(ground.cfg, f.fn.name, args) | 0; }
+          catch (e) { gerr = true; budget = isBudgetError(e.message); }
+          if (budget) { skip++; continue; }
+          let wv, werr = false;
+          try { wv = inst[lvl].wasm.exports[f.fn.name](...args) | 0; } catch (e) { werr = true; }
+          checks++;
+          if (werr !== gerr || (!werr && wv !== gv)) {
+            fails++;
+            rows.push({ level: lvl, fn: f.fn.name, args, expected: gerr ? 'trap' : gv, got: werr ? 'trap' : wv });
+          }
+        }
+        total += checks; bad += fails; skipped += skip;
+        verifyMatrix.push({ level: lvl, fn: f.fn.name, checks, fails, skipped: skip,
+          bytes: inst[lvl].v.bytes.length, sha: fnv1a(inst[lvl].v.bytes) });
+      }
+    }
+    if (my !== verifyGen) return;
+    verifySummary.textContent = bad === 0
+      ? 'cross-level differential pass: ' + total + ' wasm runs across O0/O1/O2 all match the O0 interpreter' +
+        (skipped ? ' (' + skipped + ' over budget skipped)' : '')
+      : bad + ' mismatches found';
+    verifySummary.className = 'verify-summary ' + (bad === 0 ? 'pass' : 'fail');
+    const table = document.createElement('table');
+    const head = document.createElement('tr');
+    for (const h of ['Level', 'Function', 'Runs', 'Result', 'Bytes', 'SHA']) {
+      const th = document.createElement('th');
+      th.textContent = h;
+      head.appendChild(th);
+    }
+    table.appendChild(head);
+    for (const m of verifyMatrix) {
+      const tr = document.createElement('tr');
+      tr.className = m.fails ? 'fail' : 'pass';
+      for (const v of [m.level, m.fn, m.checks + (m.skipped ? ' (+' + m.skipped + ' skip)' : ''),
+        m.fails ? m.fails + ' mismatch' : 'all match', m.bytes + ' B', m.sha]) {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+    verifyTable.replaceChildren(table);
+    for (const r of rows.slice(0, 8)) {
+      const d = document.createElement('div');
+      d.className = 'mismatch-row';
+      d.textContent = r.level + ' ' + r.fn + '(' + r.args.join(',') + '): expected ' + r.expected + ', got ' + r.got;
+      verifyTable.appendChild(d);
+    }
+  } catch (e) {
+    if (my !== verifyGen) return;
+    verifySummary.textContent = 'verifier error: ' + e.message;
+    verifySummary.className = 'verify-summary fail';
+  }
+}
+
 function download(name, data, type) {
   const blob = data instanceof Uint8Array
     ? new Blob([data], { type: 'application/wasm' })
@@ -267,23 +748,18 @@ function download(name, data, type) {
 }
 
 function makeReport() {
-  const s = compiled ? compiled.stats : {};
-  return JSON.stringify({
-    bytes: compiled ? compiled.bytes.length : 0,
-    functions: compiled ? compiled.cfg.functions.map(f => ({
-      name: f.fn.name,
-      params: f.fn.params.length,
-      exported: f.fn.exported,
-      blocks: f.blocks.filter(b => !b.unreachable).length
-    })) : [],
-    optimization: s,
+  if (!compiled) return JSON.stringify({ tool: 'ssa-wasm-forge', error: 'not compiled' }, null, 2);
+  return JSON.stringify(buildReport({
+    compiled,
+    variants,
     verify: verifyCache.detail,
-    validated: compiled ? WebAssembly.validate(compiled.bytes) : false
-  }, null, 2);
+    matrix: verifyMatrix
+  }), null, 2);
 }
 
 $('btn-compile').addEventListener('click', doCompile);
 $('btn-run').addEventListener('click', renderRun);
+$('btn-reverify').addEventListener('click', scheduleMatrix);
 $('btn-wasm').addEventListener('click', () => {
   if (compiled) download('module.wasm', compiled.bytes);
 });
@@ -292,6 +768,20 @@ $('btn-wat').addEventListener('click', () => {
 });
 $('btn-report').addEventListener('click', () => {
   download('report.json', makeReport(), 'application/json');
+});
+$('btn-proof').addEventListener('click', () => {
+  download('proof.json', makeReport(), 'application/json');
+});
+$('btn-link').addEventListener('click', () => {
+  const l = loc();
+  const url = (l && l.href ? l.href.split('#')[0] : '') + '#' +
+    encodeState({ source: sourceEl.value, passes: chosenPasses(), tab: activeTab });
+  const done = () => { statusEl.textContent = 'state link copied to clipboard'; };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => { statusEl.textContent = url; });
+  } else {
+    statusEl.textContent = url;
+  }
 });
 argsInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); renderRun(); }
@@ -309,6 +799,7 @@ function activateTab(name, focus) {
     $('pane-' + t.dataset.tab).classList.toggle('hidden', !on);
     if (on && focus) t.focus();
   }
+  writeHash();
 }
 for (const t of tabEls) {
   t.addEventListener('click', () => activateTab(t.dataset.tab, false));
@@ -342,10 +833,18 @@ document.addEventListener('keydown', e => {
   else if (k === 'enter') { /* no-op */ }
 });
 
-sourceEl.value = PRESETS[0].source;
-setActiveChip(PRESETS[0].id);
+/* Boot: a valid state hash restores source, pass selection and tab
+   before the first compile; anything malformed falls back to the
+   first preset at full optimization. */
+const bootState = readHash();
+if (bootState && bootState.passes) setPassChecks(bootState.passes);
+const bootPreset = PRESETS.find(p => p.source === (bootState && bootState.source)) ||
+  PRESETS.find(p => p.id === (bootState && bootState.preset));
+sourceEl.value = bootPreset ? bootPreset.source : (bootState && bootState.source) || PRESETS[0].source;
+setActiveChip(bootPreset ? bootPreset.id : (bootState ? null : PRESETS[0].id));
+if (bootState && bootState.tab && TABS.includes(bootState.tab)) activateTab(bootState.tab, false);
 doCompile();
 
 /* Test hook: the dom harness reads this to drive the app. */
-if (typeof window !== 'undefined') window.__app = { doCompile, renderRun, activateTab };
+if (typeof window !== 'undefined') window.__app = { doCompile, renderRun, activateTab, scheduleMatrix, renderGraph };
 })();

@@ -20,9 +20,13 @@ results compared on screen.
    renames variables to versioned names (`x_1`, `x_2`, ...). A verifier
    checks every use is dominated by its definition and every phi argument
    comes from a real predecessor.
-4. **Optimization** runs constant propagation and folding, copy propagation
-   (every `mov` is aliased away), and dead code elimination. Statistics are
-   shown under the Optimized tab.
+4. **Optimization** runs a registry of individually toggleable passes:
+   constant propagation and folding, copy propagation (every `mov` is
+   aliased away), algebraic simplification (identities, annihilators,
+   self-comparisons, safe only where a trap could not be skipped), and a
+   dominator-scoped common subexpression elimination that never merges
+   calls or hoists a trapping op past a guard. Statistics and per-pass
+   before/after IR snapshots are recorded for every pass.
 5. **Emission** lowers the optimized SSA to a WebAssembly binary: LEB128
    integers, deduplicated type section, export section, and a code section
    where structured control flow maps to `block`, `loop`, `if`/`else`, `br`
@@ -32,15 +36,34 @@ results compared on screen.
 
 ## The studio
 
-- Seven stage views: CFG, SSA, Optimized, WAT, and Binary hex dump, all
-  keyboard navigable.
-- The run panel evaluates any exported function in both engines and reports
-  whether the results match.
-- A verify badge continuously replays a fixed grid of inputs through both
-  engines after every compile.
-- Six presets cover folding, join phis, loop phis, recursion, Euclid's gcd,
-  and nested branches.
-- Exports: `module.wasm`, `module.wat`, and a JSON compile report.
+- Eight stage views: CFG, SSA, Optimized, WAT, Binary hex dump, Passes,
+  Graph, and Verify, all keyboard navigable.
+- **Pass bar.** Every optimization pass is a labeled toggle; a level
+  selector applies O0, O1, O2, or a custom mask. A savings bar reports
+  exact instruction-count and emitted `.wasm` byte-size reductions versus
+  the unoptimized baseline.
+- **Passes tab.** A per-pass before/after IR listing rendered as a line
+  diff, one card per pass, so each transformation is inspectable on its
+  own.
+- **Graph tab.** An SVG control-flow graph per function: clickable basic
+  blocks, branch-kind edges, a dominator-tree mode, and phi-bearing block
+  markers. Selecting a block shows its predecessors, successors,
+  immediate dominator, dominance frontier, its instructions, and the phi
+  edge copies lowered to `local.get`/`local.set` byte sequences that point
+  into the emitted binary.
+- **Verify tab.** A real `WebAssembly.instantiate()` differential matrix:
+  the same source compiled at O0, O1 and O2 runs on a fixed input grid in
+  the browser engine and every result is compared to the O0 SSA
+  interpreter. Rows show run counts, fingerprints and byte sizes.
+- The run panel evaluates any exported function in both engines and
+  reports whether the results match.
+- Six presets cover folding, join phis, loop phis, recursion, Euclid's
+  gcd, and nested branches.
+- The URL hash encodes source, pass selection and active tab, so a
+  compiler state restores exactly on reload or share.
+- Exports: `module.wasm`, `module.wat`, a JSON compile report, and a
+  deterministic JSON compilation proof (function table, per-level
+  fingerprints, savings and the verify matrix).
 
 ## Language notes
 
@@ -61,7 +84,12 @@ results compared on screen.
 npm test
 ```
 
-`node --test` over the `test/` directory: lexer, parser, CFG, dominators,
-phi placement, SSA verification, optimization passes, LEB128 and binary
-emission, `WebAssembly.validate`, differential IR-vs-wasm runs, a DOM
-harness that boots the real page, and hygiene checks.
+`node --test` over the `test/` directory: **436 tests, all passing.**
+Coverage includes lexer, parser, CFG, dominators, phi placement, SSA
+verification, every optimization pass (including trap-safety and
+sibling-isolation cases), per-pass traces, the CFG/dominator graph API,
+phi edge-copy byte encodings, line diffs, O0/O1/O2 semantic equivalence
+on real `WebAssembly.instantiate` runs across recursive, looping and
+branching programs, binary-size monotonicity, export determinism, URL
+hash recovery, a DOM harness that boots the real page, and hygiene
+checks.

@@ -21,12 +21,46 @@
     <button id="btn-wasm" type="button">Export .wasm</button>
     <button id="btn-wat" type="button">Export .wat</button>
     <button id="btn-report" type="button">Report</button>
+    <button id="btn-proof" type="button">Proof</button>
+    <button id="btn-link" type="button">Link</button>
     <label class="shortcut-toggle" for="shortcuts-enabled">
       <input type="checkbox" id="shortcuts-enabled" checked>
       <span>Shortcuts</span>
     </label>
   </div>
 </nav>
+
+<div class="optbar" role="group" aria-label="Optimization passes">
+  <span class="optbar-label">Passes</span>
+  <label class="pass-toggle" for="pass-constprop">
+    <input type="checkbox" id="pass-constprop" data-pass="constprop" checked>
+    <span>Const fold</span>
+  </label>
+  <label class="pass-toggle" for="pass-copyprop">
+    <input type="checkbox" id="pass-copyprop" data-pass="copyprop" checked>
+    <span>Copy prop</span>
+  </label>
+  <label class="pass-toggle" for="pass-algebra">
+    <input type="checkbox" id="pass-algebra" data-pass="algebra" checked>
+    <span>Algebra</span>
+  </label>
+  <label class="pass-toggle" for="pass-cse">
+    <input type="checkbox" id="pass-cse" data-pass="cse" checked>
+    <span>CSE</span>
+  </label>
+  <label class="pass-toggle" for="pass-dce">
+    <input type="checkbox" id="pass-dce" data-pass="dce" checked>
+    <span>DCE</span>
+  </label>
+  <label class="opt-level-label" for="opt-level">Level</label>
+  <select id="opt-level">
+    <option value="O0">O0 none</option>
+    <option value="O1">O1 basic</option>
+    <option value="O2" selected>O2 full</option>
+    <option value="custom">Custom</option>
+  </select>
+  <span id="savings" class="savings" aria-live="polite"></span>
+</div>
 
 <main class="panels">
   <section class="editor-pane" aria-label="Source editor">
@@ -49,12 +83,31 @@
       <button class="tab" role="tab" id="tab-opt" aria-selected="false" aria-controls="pane-opt" data-tab="opt" type="button">Optimized</button>
       <button class="tab" role="tab" id="tab-wat" aria-selected="false" aria-controls="pane-wat" data-tab="wat" type="button">WAT</button>
       <button class="tab" role="tab" id="tab-bin" aria-selected="false" aria-controls="pane-bin" data-tab="bin" type="button">Binary</button>
+      <button class="tab" role="tab" id="tab-passes" aria-selected="false" aria-controls="pane-passes" data-tab="passes" type="button">Passes</button>
+      <button class="tab" role="tab" id="tab-graph" aria-selected="false" aria-controls="pane-graph" data-tab="graph" type="button">Graph</button>
+      <button class="tab" role="tab" id="tab-verify" aria-selected="false" aria-controls="pane-verify" data-tab="verify" type="button">Verify</button>
     </div>
     <pre class="stage" id="pane-cfg" role="tabpanel" aria-labelledby="tab-cfg" tabindex="0"></pre>
     <pre class="stage hidden" id="pane-ssa" role="tabpanel" aria-labelledby="tab-ssa" tabindex="0"></pre>
     <pre class="stage hidden" id="pane-opt" role="tabpanel" aria-labelledby="tab-opt" tabindex="0"></pre>
     <pre class="stage hidden" id="pane-wat" role="tabpanel" aria-labelledby="tab-wat" tabindex="0"></pre>
     <pre class="stage hidden" id="pane-bin" role="tabpanel" aria-labelledby="tab-bin" tabindex="0"></pre>
+    <div class="stage hidden" id="pane-passes" role="tabpanel" aria-labelledby="tab-passes" tabindex="0"></div>
+    <div class="stage hidden graph-stage" id="pane-graph" role="tabpanel" aria-labelledby="tab-graph" tabindex="0">
+      <div class="graph-toolbar">
+        <button type="button" id="graph-mode-cfg" class="mini active">Flow</button>
+        <button type="button" id="graph-mode-dom" class="mini">Dom tree</button>
+        <label for="graph-fn">Function</label>
+        <select id="graph-fn"></select>
+      </div>
+      <div id="graph-host" class="graph-host"></div>
+      <div id="block-detail" class="block-detail">select a block to inspect its instructions, phis and emitted copy bytes</div>
+    </div>
+    <div class="stage hidden" id="pane-verify" role="tabpanel" aria-labelledby="tab-verify" tabindex="0">
+      <div id="verify-summary" class="verify-summary">compile to run the cross-level differential verifier</div>
+      <div id="verify-table" class="verify-table"></div>
+      <button type="button" id="btn-reverify">Re-run verifier</button>
+    </div>
     <div class="stats" id="stats" aria-label="Optimization statistics"></div>
   </section>
 </main>

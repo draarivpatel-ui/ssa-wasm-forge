@@ -708,8 +708,106 @@ function verifySSA(cfg) {
 }
 
 /* ------------------------------------------------------------------ *
- * 7. Optimization: constant folding, copy propagation, DCE
+ * 7. Optimization passes: constant folding, copy propagation,
+ *    algebraic simplification, common subexpression elimination and
+ *    dead code elimination. Every pass is an independent rewrite over
+ *    the SSA form and can be toggled on its own; the pipeline applies
+ *    the enabled subset in the canonical order below and records a
+ *    before/after trace for the pass inspector.
  * ------------------------------------------------------------------ */
+const PASS_DEFS = [
+  { id: 'constprop', name: 'Constant folding and propagation' },
+  { id: 'copyprop', name: 'Copy propagation' },
+  { id: 'algebra', name: 'Algebraic simplification' },
+  { id: 'cse', name: 'Common subexpression elimination' },
+  { id: 'dce', name: 'Dead code elimination' }
+];
+const OPT_LEVELS = {
+  O0: [],
+  O1: ['constprop', 'copyprop', 'dce'],
+  O2: PASS_DEFS.map(p => p.id)
+};
+
+/* Accepts a level name ('O0'|'O1'|'O2'), a subset of pass ids, or
+   undefined for the full pipeline. Returns the enabled ids in
+   canonical order so pass toggles never reorder the pipeline. */
+function normalizePasses(sel) {
+  if (sel === undefined || sel === null) return OPT_LEVELS.O2.slice();
+  if (typeof sel === 'string') {
+    if (!(sel in OPT_LEVELS)) throw new Error('unknown optimization level ' + sel);
+    return OPT_LEVELS[sel].slice();
+  }
+  const known = new Set(PASS_DEFS.map(p => p.id));
+  const chosen = new Set();
+  for (const id of sel) {
+    if (!known.has(id)) throw new Error('unknown optimization pass ' + id);
+    chosen.add(id);
+  }
+  return PASS_DEFS.filter(p => chosen.has(p.id)).map(p => p.id);
+}
+
+/* Bitmask over PASS_DEFS order, for the URL hash and reports. */
+function passMask(passes) {
+  const set = new Set(passes);
+  let mask = 0;
+  PASS_DEFS.forEach((p, i) => { if (set.has(p.id)) mask |= (1 << i); });
+  return mask;
+}
+function maskPasses(mask) {
+  mask = Number(mask);
+  if (!Number.isInteger(mask) || mask < 0 || mask >= (1 << PASS_DEFS.length)) return null;
+  return PASS_DEFS.filter((p, i) => mask & (1 << i)).map(p => p.id);
+}
+
+const liveBlocks = cfg => cfg.blocks.filter(b => !b.unreachable);
+
+function instrCount(cfgModule) {
+  let instrs = 0, phis = 0;
+  for (const f of cfgModule.functions) {
+    for (const b of liveBlocks(f)) {
+      phis += b.phis.length;
+      for (const ins of b.instrs) if (!ins.removed) instrs++;
+    }
+  }
+  return { instrs, phis };
+}
+
+/* Rewrite every use of SSA name `from` to name `to`: instruction
+   operands, call arguments, phi inputs and terminator operands. Used
+   by the simplification and CSE passes when a definition turns out to
+   be an alias of an already available value. Dominance stays valid
+   because `to` is always defined at or above the block where `from`
+   was defined. */
+function replaceUses(cfg, from, to) {
+  for (const b of liveBlocks(cfg)) {
+    for (const ins of b.instrs) {
+      if (ins.a === from) ins.a = to;
+      if (ins.b === from) ins.b = to;
+      if (ins.args) ins.args = ins.args.map(v => (v === from ? to : v));
+    }
+    for (const phi of b.phis) {
+      for (const [p, v] of phi.args) if (v === from) phi.args.set(p, to);
+    }
+    if (b.term) {
+      if (b.term.type === 'br' && b.term.cond === from) b.term.cond = to;
+      if (b.term.type === 'ret' && b.term.value === from) b.term.value = to;
+    }
+  }
+}
+
+function defMap(cfg) {
+  const m = new Map();
+  for (const b of liveBlocks(cfg)) {
+    for (const phi of b.phis) if (phi.ssa) m.set(phi.ssa, phi);
+    for (const ins of b.instrs) {
+      if (ins.removed) continue;
+      const d = ins.ssa || ins.dst;
+      if (d) m.set(d, ins);
+    }
+  }
+  return m;
+}
+
 const FOLDABLE = new Set(['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', '&', '|', '^', '&&', '||']);
 function foldBin(op, a, b) {
   a = i32(a); b = i32(b);
@@ -735,24 +833,13 @@ function foldBin(op, a, b) {
   }
 }
 
-function optimize(cfgModule) {
-  const stats = { folded: 0, copied: 0, deadInstrs: 0, deadPhis: 0, constBranches: 0 };
-  for (const f of cfgModule.functions) optimizeFunction(f, stats);
-  cfgModule.stats = stats;
-  return { cfg: cfgModule, stats };
-}
-
-function optimizeFunction(cfg, stats) {
-  /* Constant propagation. Every SSA name has exactly one definition, so
-     a simple iterative map converges quickly. Division and remainder by
-     zero, and INT_MIN / -1, stay unfolded because wasm traps there. */
+/* Pass 1: constant propagation plus folding. Every SSA name has a
+   single definition, so a simple iterative map converges quickly.
+   Division and remainder by zero, and INT_MIN / -1, stay unfolded
+   because wasm traps there. */
+function constPropPass(cfg, stats) {
   const constOf = new Map();
-  const live = cfg.blocks.filter(b => !b.unreachable);
-  const allDefs = [];
-  for (const b of live) {
-    for (const phi of b.phis) allDefs.push(phi);
-    for (const ins of b.instrs) allDefs.push(ins);
-  }
+  const live = liveBlocks(cfg);
   let changed = true, guard = 0;
   while (changed && guard++ < 64) {
     changed = false;
@@ -766,6 +853,7 @@ function optimizeFunction(cfg, stats) {
         }
       }
       for (const ins of b.instrs) {
+        if (ins.removed) continue;
         const d = ins.ssa || ins.dst;
         if (!d || constOf.has(d)) continue;
         let v;
@@ -780,40 +868,6 @@ function optimizeFunction(cfg, stats) {
         }
         if (v !== undefined && v !== null) { constOf.set(d, v); changed = true; }
       }
-    }
-  }
-
-  /* Copy propagation: every mov aliases its destination version to the
-     resolved source version, then the mov itself is removed. */
-  const alias = new Map();
-  for (const b of live) {
-    for (const ins of b.instrs) {
-      if (ins.op === 'mov') alias.set(ins.ssa || ins.dst, ins.a);
-    }
-  }
-  const resolve = v => {
-    /* Alias chains are acyclic: an SSA version can only alias an older
-       version, so resolution always terminates. */
-    let s = v;
-    while (alias.has(s)) s = alias.get(s);
-    return s;
-  };
-  for (const b of live) {
-    for (const ins of b.instrs) {
-      if (ins.op === 'mov') { ins.removed = true; stats.copied++; continue; }
-      if (typeof ins.a === 'string') ins.a = resolve(ins.a);
-      if (typeof ins.b === 'string') ins.b = resolve(ins.b);
-      if (ins.args) ins.args = ins.args.map(resolve);
-    }
-    for (const phi of b.phis) {
-      for (const [p, v] of phi.args) phi.args.set(p, resolve(v));
-    }
-    if (b.term) {
-      if (b.term.type === 'br') {
-        b.term.cond = resolve(b.term.cond);
-        if (constOf.has(b.term.cond)) stats.constBranches++;
-      }
-      if (b.term.type === 'ret') b.term.value = resolve(b.term.value);
     }
   }
 
@@ -834,9 +888,228 @@ function optimizeFunction(cfg, stats) {
     }
   }
 
-  /* Dead code elimination. Live roots: return values, branch conditions,
-     every call (conservatively treated as effectful), and phi inputs
-     used by live phis. */
+  /* constOf already looks through movs, so a constant branch condition
+     is visible here whether or not copy propagation runs afterwards. */
+  for (const b of live) {
+    if (b.term && b.term.type === 'br' && constOf.has(b.term.cond)) stats.constBranches++;
+  }
+  cfg.constOf = constOf;
+}
+
+/* Pass 2: copy propagation. Every mov aliases its destination version
+   to the resolved source version, then the mov itself is removed. */
+function copyPropPass(cfg, stats) {
+  const live = liveBlocks(cfg);
+  const alias = new Map();
+  for (const b of live) {
+    for (const ins of b.instrs) {
+      if (ins.removed) continue;
+      if (ins.op === 'mov') alias.set(ins.ssa || ins.dst, ins.a);
+    }
+  }
+  const resolve = v => {
+    /* Alias chains are acyclic: an SSA version can only alias an older
+       version, so resolution always terminates. */
+    let s = v;
+    while (alias.has(s)) s = alias.get(s);
+    return s;
+  };
+  for (const b of live) {
+    for (const ins of b.instrs) {
+      if (ins.removed) continue;
+      if (ins.op === 'mov') { ins.removed = true; ins.byPass = 'copyprop'; stats.copied++; continue; }
+      if (typeof ins.a === 'string') ins.a = resolve(ins.a);
+      if (typeof ins.b === 'string') ins.b = resolve(ins.b);
+      if (ins.args) ins.args = ins.args.map(resolve);
+    }
+    for (const phi of b.phis) {
+      for (const [p, v] of phi.args) phi.args.set(p, resolve(v));
+    }
+    if (b.term) {
+      if (b.term.type === 'br') b.term.cond = resolve(b.term.cond);
+      if (b.term.type === 'ret') b.term.value = resolve(b.term.value);
+    }
+  }
+}
+
+/* Pass 3: algebraic simplification. Identity and annihilator rules
+   turn an instruction into an alias of one of its operands or into a
+   constant. Rules that would erase a potential trap are only applied
+   when the trapping operand is a provably nonzero constant, so
+   optimized code keeps exact wasm trap behaviour. */
+const COMMUTATIVE = new Set(['+', '*', '&', '|', '^', '==', '!=', '&&', '||']);
+function algebraPass(cfg, stats) {
+  const live = liveBlocks(cfg);
+  const defs = defMap(cfg);
+  /* constOf from the propagation pass is richer (it sees through movs
+     and phis); when that pass is off, direct const defs still apply. */
+  const constVal = v => {
+    if (cfg.constOf && cfg.constOf.has(v)) return { k: true, v: cfg.constOf.get(v) };
+    const d = defs.get(v);
+    if (d && !d.removed && d.op === 'const') return { k: true, v: d.value };
+    return { k: false };
+  };
+  const isC = (info, n) => info.k && info.v === n;
+  const nonzero = info => info.k && info.v !== 0;
+
+  /* Returns { alias } for an operand rewrite or { value } for a
+     constant result, or null when no rule applies. `a`/`b` are the
+     operand names, A/B their constant info. `self` also treats two
+     differently named constants with equal values as identical. */
+  function simplify(sym, a, b, A, B) {
+    const self = a === b || (A.k && B.k && A.v === B.v);
+    switch (sym) {
+      case '+':
+        if (isC(A, 0)) return { alias: b };
+        if (isC(B, 0)) return { alias: a };
+        return null;
+      case '-':
+        if (self) return { value: 0 };
+        if (isC(B, 0)) return { alias: a };
+        return null;
+      case '*':
+        if (isC(A, 0) || isC(B, 0)) return { value: 0 };
+        if (isC(A, 1)) return { alias: b };
+        if (isC(B, 1)) return { alias: a };
+        return null;
+      case '/':
+        /* x / -1 stays: INT_MIN / -1 must still trap at runtime. */
+        if (isC(B, 1)) return { alias: a };
+        if (isC(A, 0) && nonzero(B)) return { value: 0 };
+        if (self && nonzero(A)) return { value: 1 };
+        return null;
+      case '%':
+        /* % by any nonzero literal never traps. */
+        if (isC(B, 1) || isC(B, -1)) return { value: 0 };
+        if (isC(A, 0) && nonzero(B)) return { value: 0 };
+        if (self && nonzero(A)) return { value: 0 };
+        return null;
+      case '&':
+        if (self) return { alias: a };
+        if (isC(A, 0) || isC(B, 0)) return { value: 0 };
+        if (isC(A, -1)) return { alias: b };
+        if (isC(B, -1)) return { alias: a };
+        return null;
+      case '|':
+        if (self) return { alias: a };
+        if (isC(A, 0)) return { alias: b };
+        if (isC(B, 0)) return { alias: a };
+        if (isC(A, -1) || isC(B, -1)) return { value: -1 };
+        return null;
+      case '^':
+        if (self) return { value: 0 };
+        if (isC(A, 0)) return { alias: b };
+        if (isC(B, 0)) return { alias: a };
+        return null;
+      case '&&':
+        /* && reads both operands but never traps; a zero side forces 0. */
+        if (isC(A, 0) || isC(B, 0)) return { value: 0 };
+        return null;
+      case '||':
+        /* A nonzero constant side makes the whole expression 1. */
+        if ((A.k && A.v !== 0) || (B.k && B.v !== 0)) return { value: 1 };
+        return null;
+      case '==': if (self) return { value: 1 }; return null;
+      case '!=': if (self) return { value: 0 }; return null;
+      case '<': if (self) return { value: 0 }; return null;
+      case '<=': if (self) return { value: 1 }; return null;
+      case '>': if (self) return { value: 0 }; return null;
+      case '>=': if (self) return { value: 1 }; return null;
+      default: return null;
+    }
+  }
+
+  for (const b of live) {
+    for (const ins of b.instrs) {
+      if (ins.removed) continue;
+      const d = ins.ssa || ins.dst;
+      if (!d) continue;
+      if (ins.op === 'bin') {
+        const r = simplify(ins.sym, ins.a, ins.b, constVal(ins.a), constVal(ins.b));
+        if (!r) continue;
+        if (r.alias) {
+          replaceUses(cfg, d, r.alias);
+          ins.removed = true;
+        } else {
+          ins.op = 'const';
+          ins.value = r.value;
+          delete ins.a; delete ins.b;
+          ins.algebra = true;
+        }
+        ins.byPass = 'algebra';
+        stats.algebra++;
+      } else if (ins.op === 'un' && ins.sym === '-') {
+        /* -(-x) is exactly x in wrapping i32 arithmetic. */
+        const src = defs.get(ins.a);
+        if (src && !src.removed && src.op === 'un' && src.sym === '-') {
+          replaceUses(cfg, d, src.a);
+          ins.removed = true;
+          ins.byPass = 'algebra';
+          stats.algebra++;
+        }
+      }
+    }
+  }
+}
+
+/* Pass 4: common subexpression elimination by dominator-scoped value
+   numbering. A computed value is reusable only in blocks the first
+   computation dominates, so loop bodies may reuse pre-loop work but
+   siblings never share each other's temporaries. Trapping operators
+   are safe to share: the dominating evaluation runs first, and if it
+   traps the dominated copy would never execute anyway. Calls are
+   never merged. */
+function csePass(cfg, stats) {
+  const kids = computeDomTreeChildren(cfg.idom, cfg.entry);
+  const scope = new Map();
+  const defs = defMap(cfg);
+  /* Value numbering normalizes constant operands to their values so
+     x * 3 written twice (with separately named 3 temporaries) still
+     shares one computation. */
+  const norm = v => {
+    const d = defs.get(v);
+    return (d && !d.removed && d.op === 'const') ? '#' + d.value : v;
+  };
+  const keyOf = ins => {
+    if (ins.op === 'bin') {
+      let a = norm(ins.a), c = norm(ins.b);
+      if (COMMUTATIVE.has(ins.sym) && a > c) { const t = a; a = c; c = t; }
+      return 'b:' + ins.sym + ':' + a + ':' + c;
+    }
+    if (ins.op === 'un') return 'u:' + ins.sym + ':' + norm(ins.a);
+    if (ins.op === 'mov') return 'm:' + norm(ins.a);
+    return null;
+  };
+  function walk(bid) {
+    const b = cfg.blocks[bid];
+    const added = [];
+    for (const ins of b.instrs) {
+      if (ins.removed) continue;
+      const d = ins.ssa || ins.dst;
+      if (!d) continue;
+      const k = keyOf(ins);
+      if (!k) continue;
+      if (scope.has(k)) {
+        replaceUses(cfg, d, scope.get(k));
+        ins.removed = true;
+        ins.byPass = 'cse';
+        stats.cse++;
+      } else {
+        scope.set(k, d);
+        added.push(k);
+      }
+    }
+    for (const k of kids[bid]) walk(k);
+    for (const k of added) scope.delete(k);
+  }
+  walk(cfg.entry);
+}
+
+/* Pass 5: dead code elimination. Live roots: return values, branch
+   conditions, every call (conservatively treated as effectful), and
+   phi inputs used by live phis. */
+function dcePass(cfg, stats) {
+  const live = liveBlocks(cfg);
   const liveSet = new Set();
   const mark = v => { if (v !== undefined && v !== null) liveSet.add(v); };
   for (const b of live) {
@@ -876,6 +1149,7 @@ function optimizeFunction(cfg, stats) {
       const d = ins.ssa || ins.dst;
       if (d && !liveSet.has(d) && ins.op !== 'call' && ins.op !== 'param') {
         ins.removed = true;
+        ins.byPass = 'dce';
         stats.deadInstrs++;
       }
       /* A call whose value is never used keeps the call but drops the
@@ -890,8 +1164,35 @@ function optimizeFunction(cfg, stats) {
       return false;
     });
   }
-  cfg.constOf = constOf;
-  return cfg;
+}
+
+const PASS_IMPL = {
+  constprop: constPropPass,
+  copyprop: copyPropPass,
+  algebra: algebraPass,
+  cse: csePass,
+  dce: dcePass
+};
+
+function optimize(cfgModule, opts = {}) {
+  const stats = { folded: 0, copied: 0, algebra: 0, cse: 0, deadInstrs: 0, deadPhis: 0, constBranches: 0 };
+  const passes = normalizePasses(opts.passes);
+  const passName = id => PASS_DEFS.find(p => p.id === id).name;
+  const trace = [];
+  const snapshot = () => ({
+    text: cfgModule.functions.map(f => listCFG(f)),
+    counts: instrCount(cfgModule)
+  });
+  for (const id of passes) {
+    const before = snapshot();
+    for (const f of cfgModule.functions) PASS_IMPL[id](f, stats);
+    trace.push({ pass: id, name: passName(id), before, after: snapshot() });
+  }
+  for (const f of cfgModule.functions) {
+    if (!f.constOf) f.constOf = new Map();
+  }
+  cfgModule.stats = stats;
+  return { cfg: cfgModule, stats, trace };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1388,9 +1689,9 @@ function listCFG(f) {
 /* ------------------------------------------------------------------ *
  * 11. compile: the whole pipeline in one call
  * ------------------------------------------------------------------ */
-function compile(source) {
+function compile(source, opts = {}) {
   try {
-    return compileInner(source);
+    return compileInner(source, opts);
   } catch (e) {
     /* Recursive descent runs out of JS stack on pathological nesting;
        surface a clean diagnostic instead of a raw RangeError. */
@@ -1399,7 +1700,7 @@ function compile(source) {
   }
 }
 
-function compileInner(source) {
+function compileInner(source, opts = {}) {
   const ast = parse(source);
   const cfgModule = buildCFG(ast);
   for (const f of cfgModule.functions) toSSA(f);
@@ -1407,15 +1708,229 @@ function compileInner(source) {
   for (const f of cfgModule.functions) verifyErrors.push(...verifySSA(f));
   if (verifyErrors.length) throw new Error('SSA verification failed: ' + verifyErrors.join('; '));
   const preOpt = cfgModule.functions.map(f => listCFG(f));
-  const { stats } = optimize(cfgModule);
+  /* The unoptimized baseline is emitted before any pass runs so the
+     inspector can report exact binary savings per pass combination. */
+  const unoptBytes = emitWasm(cfgModule);
+  const unoptWat = emitWAT(cfgModule);
+  const preCount = instrCount(cfgModule);
+  const passes = normalizePasses(opts.passes !== undefined ? opts.passes : opts.level);
+  const { stats, trace } = optimize(cfgModule, { passes });
   const postOpt = cfgModule.functions.map(f => listCFG(f));
+  const postCount = instrCount(cfgModule);
   const bytes = emitWasm(cfgModule);
   const wat = emitWAT(cfgModule);
-  return { ast, cfg: cfgModule, preOpt, postOpt, stats, bytes, wat, verifyErrors };
+  return { ast, cfg: cfgModule, preOpt, postOpt, stats, bytes, wat, verifyErrors,
+    passes, passTrace: trace, unoptBytes, unoptWat, preCount, postCount };
 }
 
 /* ------------------------------------------------------------------ *
- * 12. Example programs
+ * 12. Inspection APIs: CFG graphs, phi copies, diffs, state codec,
+ *     fingerprints and the compilation-proof report
+ * ------------------------------------------------------------------ */
+
+/* Graph data for one function's control flow, dominator tree and
+   dominance frontier, used by the SVG visualizer and the tests. */
+function cfgGraph(f) {
+  const idom = f.idom || [];
+  const blocks = f.blocks.map(b => ({
+    id: b.id, label: b.label, unreachable: !!b.unreachable,
+    instrs: b.instrs.filter(i => !i.removed).length,
+    phis: b.phis.length,
+    preds: b.preds.slice(), succs: b.succs.slice(),
+    idom: b.id === f.entry ? -1 : (idom[b.id] !== undefined ? idom[b.id] : -1)
+  }));
+  const edges = [];
+  for (const b of f.blocks) {
+    if (b.unreachable || !b.term) continue;
+    if (b.term.type === 'br') {
+      edges.push({ from: b.id, to: b.term.then, kind: 'true' });
+      edges.push({ from: b.id, to: b.term.else, kind: 'false' });
+    } else if (b.term.type === 'jmp') {
+      edges.push({ from: b.id, to: b.term.target, kind: 'jmp' });
+    }
+  }
+  const domEdges = [];
+  for (const b of f.blocks) {
+    if (b.unreachable || b.id === f.entry) continue;
+    if (idom[b.id] >= 0) domEdges.push({ from: idom[b.id], to: b.id });
+  }
+  const df = {};
+  if (f.df) {
+    f.blocks.forEach((b, i) => { df[i] = [...(f.df[i] || [])]; });
+  }
+  return { entry: f.entry, fn: f.fn.name, blocks, edges, domEdges, df };
+}
+
+/* Phi copies per predecessor edge with their wasm locals. The emitter
+   writes every local.get first, then the local.set list in reverse;
+   getBytes and setBytes show the exact opcodes each copy contributes. */
+function phiCopies(f) {
+  const { localIndex } = collectLocals(f);
+  const out = [];
+  for (const b of f.blocks) {
+    if (b.unreachable || !b.phis.length) continue;
+    for (const p of b.preds) {
+      const copies = b.phis.map(phi => {
+        const from = phi.args.get(p);
+        const has = from !== undefined && from !== null && localIndex.has(from);
+        return {
+          from: has ? from : null, to: phi.ssa,
+          fromLocal: has ? localIndex.get(from) : null,
+          toLocal: localIndex.get(phi.ssa),
+          getBytes: has ? [0x20, ...uleb(localIndex.get(from))] : [],
+          setBytes: [0x21, ...uleb(localIndex.get(phi.ssa))]
+        };
+      });
+      out.push({ block: b.id, pred: p, copies });
+    }
+  }
+  return out;
+}
+
+/* Minimal line diff over listing text (longest common subsequence),
+   driving the pass-by-pass before/after inspector. */
+function diffLines(aText, bText) {
+  const a = String(aText).split('\n');
+  const b = String(bText).split('\n');
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push({ t: ' ', x: a[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: '-', x: a[i] }); i++; }
+    else { ops.push({ t: '+', x: b[j] }); j++; }
+  }
+  while (i < n) ops.push({ t: '-', x: a[i++] });
+  while (j < m) ops.push({ t: '+', x: b[j++] });
+  return ops;
+}
+
+/* FNV-1a fingerprint over the emitted bytes: a short deterministic
+   identity for a compiled module in reports and share links. */
+function fnv1a(bytes) {
+  let h = 0x811c9dc5;
+  for (const b of bytes) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
+/* base64url without dependencies (btoa is absent in some engines). */
+const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(String(str));
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const x = ((bytes[i] || 0) << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0);
+    out += B64URL[(x >> 18) & 63] + B64URL[(x >> 12) & 63] +
+      (i + 1 < bytes.length ? B64URL[(x >> 6) & 63] : '') +
+      (i + 2 < bytes.length ? B64URL[x & 63] : '');
+  }
+  return out;
+}
+function b64urlDecode(str) {
+  const s = String(str);
+  if (!/^[A-Za-z0-9\-_]*$/.test(s)) return null;
+  const bytes = [];
+  for (let i = 0; i < s.length; i += 4) {
+    const c = [0, 1, 2, 3].map(k => i + k < s.length ? B64URL.indexOf(s[i + k]) : 0);
+    const x = (c[0] << 18) | (c[1] << 12) | (c[2] << 6) | c[3];
+    bytes.push((x >> 16) & 255);
+    if (i + 2 < s.length) bytes.push((x >> 8) & 255);
+    if (i + 3 < s.length) bytes.push(x & 255);
+  }
+  try {
+    return new TextDecoder().decode(Uint8Array.from(bytes));
+  } catch (e) { return null; }
+}
+
+/* URL hash state: '#v1.s<preset|u<b64>>.p<mask>.t<tab>' encodes the
+   source (a preset id, or base64url source text), the enabled pass
+   bitmask and the active tab, so a refreshed or shared link restores
+   the exact workbench state. */
+const STATE_TABS = ['cfg', 'ssa', 'opt', 'passes', 'wat', 'bin', 'graph', 'verify'];
+function encodeState(st) {
+  const parts = ['v1'];
+  const p = PRESETS.find(x => x.source === st.source);
+  parts.push('s' + (p ? p.id : 'u' + b64urlEncode(st.source || '')));
+  parts.push('p' + passMask(st.passes || OPT_LEVELS.O2));
+  parts.push('t' + (STATE_TABS.includes(st.tab) ? st.tab : 'cfg'));
+  return parts.join('.');
+}
+function decodeState(hash) {
+  const h = String(hash || '').replace(/^#/, '');
+  if (!h) return null;
+  const parts = h.split('.');
+  if (parts[0] !== 'v1') return null;
+  const st = {};
+  for (const part of parts.slice(1)) {
+    const kind = part[0], v = part.slice(1);
+    if (kind === 's') {
+      if (v.startsWith('u')) {
+        const src = b64urlDecode(v.slice(1));
+        if (src === null) return null;
+        st.source = src;
+      } else {
+        const p = PRESETS.find(x => x.id === v);
+        if (!p) return null;
+        st.preset = p.id;
+        st.source = p.source;
+      }
+    } else if (kind === 'p') {
+      const passes = maskPasses(parseInt(v, 10));
+      if (passes === null) return null;
+      st.passes = passes;
+    } else if (kind === 't') {
+      if (STATE_TABS.includes(v)) st.tab = v;
+    }
+  }
+  return st;
+}
+
+/* Deterministic compilation-proof report: no timestamps, so compiling
+   the same source twice yields identical JSON. `variants` maps level
+   names to compile() results; `verify` is the app's differential
+   outcome string; `matrix` is the per-level cross-check grid. */
+function buildReport(input) {
+  const c = input.compiled;
+  const variants = {};
+  for (const [lvl, v] of Object.entries(input.variants || {})) {
+    const cnt = instrCount(v.cfg);
+    variants[lvl] = {
+      bytes: v.bytes.length, sha: fnv1a(v.bytes),
+      instrs: cnt.instrs, phis: cnt.phis, passes: v.passes
+    };
+  }
+  return {
+    tool: 'ssa-wasm-forge',
+    version: VERSION,
+    activePasses: c.passes,
+    bytes: c.bytes.length,
+    sha: fnv1a(c.bytes),
+    unoptimizedBytes: c.unoptBytes.length,
+    unoptimizedSha: fnv1a(c.unoptBytes),
+    byteSavings: c.unoptBytes.length - c.bytes.length,
+    instrsBefore: c.preCount, instrsAfter: c.postCount,
+    functions: c.cfg.functions.map(f => ({
+      name: f.fn.name,
+      params: f.fn.params.length,
+      exported: f.fn.exported,
+      blocks: f.blocks.filter(b => !b.unreachable).length
+    })),
+    optimization: c.stats,
+    variants,
+    verify: input.verify || '',
+    matrix: input.matrix || [],
+    validated: typeof WebAssembly !== 'undefined' ? WebAssembly.validate(c.bytes) : null
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 13. Example programs
  * ------------------------------------------------------------------ */
 const PRESETS = [
   {
@@ -1516,12 +2031,12 @@ const PRESETS = [
   }
 ];
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* UMD tail: the same symbols are usable from Node (module.exports) and
    from a classic browser script (window.SSA). */
-const SSA = { PRESETS, VERSION, buildCFG, compile, emitWAT, emitWasm, foldBin, instrText, interpret, lex, listCFG, optimize, parse, sleb, toSSA, uleb, verifySSA };
-if (typeof module !== 'undefined' && module.exports) module.exports = { PRESETS, VERSION, buildCFG, compile, emitWAT, emitWasm, foldBin, instrText, interpret, lex, listCFG, optimize, parse, sleb, toSSA, uleb, verifySSA };
+const SSA = { PASS_DEFS, OPT_LEVELS, PRESETS, VERSION, b64urlDecode, b64urlEncode, buildCFG, buildReport, cfgGraph, compile, decodeState, diffLines, emitWAT, emitWasm, encodeState, fnv1a, foldBin, instrCount, instrText, interpret, lex, listCFG, liveBlocks, maskPasses, normalizePasses, optimize, parse, passMask, phiCopies, sleb, toSSA, uleb, verifySSA };
+if (typeof module !== 'undefined' && module.exports) module.exports = { PASS_DEFS, OPT_LEVELS, PRESETS, VERSION, b64urlDecode, b64urlEncode, buildCFG, buildReport, cfgGraph, compile, decodeState, diffLines, emitWAT, emitWasm, encodeState, fnv1a, foldBin, instrCount, instrText, interpret, lex, listCFG, liveBlocks, maskPasses, normalizePasses, optimize, parse, passMask, phiCopies, sleb, toSSA, uleb, verifySSA };
 if (typeof window !== 'undefined') window.SSA = SSA;
 if (typeof globalThis !== 'undefined' && typeof window === 'undefined') globalThis.SSA = SSA;
 })();

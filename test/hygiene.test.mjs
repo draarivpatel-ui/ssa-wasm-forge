@@ -35,8 +35,12 @@ test('CSP forbids remote scripts', () => {
   assert.ok(csp.includes("default-src 'none'"));
 });
 test('no external URLs in shipped files', () => {
+  /* The SVG XML namespace is an identifier string, not a fetched
+     resource; createElementNS requires it and nothing downloads it. */
+  const XMLNS = 'http://www.w3.org/2000/svg';
   for (const f of [path.join(dir, 'index.html'), path.join(dir, 'style.css'), path.join(dir, 'app.js')]) {
-    assert.ok(!/https?:\/\//.test(read(f)), 'external URL in ' + f);
+    const body = read(f).split(XMLNS).join('');
+    assert.ok(!/https?:\/\//.test(body), 'external URL in ' + f);
   }
 });
 test('all scripts are local files', () => {

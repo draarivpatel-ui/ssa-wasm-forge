@@ -181,11 +181,13 @@ async function boot(directory, options = {}) {
   const errors = [], copied = []; let next = 1;
   const sandbox = {
     document, navigator: { clipboard: { writeText: text => { copied.push(text); return Promise.resolve(); } } },
+    location: { hash: '', href: 'http://harness.local/index.html' },
+    history: { replaceState() {}, pushState() {} },
     console: { log() {}, warn: (...args) => errors.push(args.join(' ')), error: (...args) => errors.push(args.join(' ')) },
     localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
     setTimeout: callback => { const id = next++; timers.set(id, callback); return id; }, clearTimeout: id => timers.delete(id),
     URL: { createObjectURL: blob => { const name = 'blob:local-' + next++; blobs.set(name, blob); return name; }, revokeObjectURL: name => blobs.delete(name) },
-    Blob, WebAssembly, TextEncoder, Uint8Array,
+    Blob, WebAssembly, TextEncoder, TextDecoder, Uint8Array,
     fetch: () => { throw new Error('Network access attempted'); }
   };
   const windowEvents = new Element('window', document);
