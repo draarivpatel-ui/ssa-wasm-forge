@@ -15,6 +15,8 @@ const PROGRAMS = {
   mutual: ['export function even(n) { if n == 0 { return 1 } return odd(n - 1) } function odd(n) { if n == 0 { return 0 } return even(n - 1) }', [[0], [7], [20]]],
   bitwise: ['export function bits(a, b) { let x = (a & b) | (a ^ b); x = x + (a & 0) + (x | 0); return x }', [[12, 10], [-1, -1], [305419896, -2023406815]]],
   traps: ['export function div(a, b) { return a / b + (a % b) }', [[7, 2], [-7, 3], [5, 0], [-2147483648, -1]]],
+  deadDivTrap: ['export function f(a, b) { let t = a / b; return a }', [[5, 0], [7, 2], [-2147483648, -1]]],
+  deadRemTrap: ['export function f(a, b) { let t = a % b; return a }', [[5, 0], [9, 2]]],
   algebra: ['export function f(x) { let y = x * 1 + 0; let z = y - y; return y + z }', [[7], [-9], [0]]],
   phiSwap: ['export function f(n) { let a = 1; let b = 0; while n > 0 { let t = a; a = b; b = t + b; n = n - 1 } return b }', [[1], [3], [10]]],
   nestedLoops: ['export function f(n) { let i = 0; let c = 0; while i < n { let j = 0; while j < i { c = c + 1; j = j + 1 } i = i + 1 } return c }', [[0], [5], [9]]],

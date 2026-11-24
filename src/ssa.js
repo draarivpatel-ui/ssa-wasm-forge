@@ -1106,8 +1106,10 @@ function csePass(cfg, stats) {
 }
 
 /* Pass 5: dead code elimination. Live roots: return values, branch
-   conditions, every call (conservatively treated as effectful), and
-   phi inputs used by live phis. */
+   conditions, every call (conservatively treated as effectful),
+   possibly-trapping divisions and remainders (removing one would skip
+   a trap the source program performs), and phi inputs used by live
+   phis. */
 function dcePass(cfg, stats) {
   const live = liveBlocks(cfg);
   const liveSet = new Set();
@@ -1118,6 +1120,9 @@ function dcePass(cfg, stats) {
       /* Calls always execute: their argument values are live regardless
          of whether the result is used. */
       if (ins.op === 'call') for (const a of ins.args) mark(a);
+      /* i32.div_s and i32.rem_s trap on a zero divisor (div also on
+         INT_MIN / -1), so their results are live even when unread. */
+      if (ins.op === 'bin' && (ins.sym === '/' || ins.sym === '%')) mark(ins.ssa || ins.dst);
     }
     if (b.term) {
       if (b.term.type === 'br') mark(b.term.cond);

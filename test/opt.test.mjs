@@ -58,6 +58,18 @@ test('dead let is removed', () => {
   const deadMul = liveInstrs(f).find(i => i.op === 'bin' && i.sym === '*' );
   assert.equal(deadMul, undefined);
 });
+test('dead division still traps: dce keeps possibly-trapping ops', () => {
+  const m = opt('export function f(a, b) { let t = a / b; return a }');
+  assert.throws(() => interpret(m, 'f', [5, 0]), /trap/);
+});
+test('dead remainder still traps: dce keeps possibly-trapping ops', () => {
+  const m = opt('export function f(a, b) { let t = a % b; return a }');
+  assert.throws(() => interpret(m, 'f', [5, 0]), /trap/);
+});
+test('dead INT_MIN division still traps: dce keeps possibly-trapping ops', () => {
+  const m = opt('export function f(a, b) { let t = a / b; return a }');
+  assert.throws(() => interpret(m, 'f', [-2147483648, -1]), /trap/);
+});
 test('call is never eliminated even when unused', () => {
   const m = opt('function f() { g(1); return 2 } function g(x) { return x }');
   const f = m.functions[0];
