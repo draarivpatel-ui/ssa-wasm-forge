@@ -1,0 +1,112 @@
+{
+ "voice": "OmniVoice-bf16 (Aariv voice clone)",
+ "seed": 1,
+ "sr": 24000,
+ "lead": 0.6,
+ "gap_sent": 0.3,
+ "gap_para": 0.75,
+ "tail": 1,
+ "total": 132.881,
+ "wav_seconds": 132.881,
+ "words": 322,
+ "sentences": [
+  {
+   "para": 0,
+   "sent": 0,
+   "text": "S S A Wasm Forge is a zero dependency compiler workbench: a small i 32 language lowered to S S A form, optimized and emitted as a real Web Assembly module.",
+   "dur": 10.952,
+   "start": 0.6
+  },
+  {
+   "para": 0,
+   "sent": 1,
+   "text": "Every compiled function is checked by running it in two engines, the built in S S A interpreter and the browser's own Web Assembly runtime.",
+   "dur": 9.636,
+   "start": 11.852
+  },
+  {
+   "para": 1,
+   "sent": 0,
+   "text": "Six presets cover folding, join phis, loop phis, recursion, Euclid's G C D and nested branches.",
+   "dur": 6.514,
+   "start": 22.238
+  },
+  {
+   "para": 1,
+   "sent": 1,
+   "text": "Compiling runs the lexer, parser, C F G builder, dominator analysis, phi placement and renaming, then the pass registry, then emission.",
+   "dur": 9.395,
+   "start": 29.052
+  },
+  {
+   "para": 1,
+   "sent": 2,
+   "text": "The run panel evaluates any exported function in both engines and reports whether the results match.",
+   "dur": 7.117,
+   "start": 38.747
+  },
+  {
+   "para": 2,
+   "sent": 0,
+   "text": "Every pass is individually toggleable, and the savings bar reports the exact instruction count and wasm byte reduction versus the unoptimized baseline.",
+   "dur": 10.837,
+   "start": 46.614
+  },
+  {
+   "para": 2,
+   "sent": 1,
+   "text": "Trap safety is enforced: algebraic rules only fire where they cannot skip a division trap, and common subexpression elimination never merges calls or hoists past a guard.",
+   "dur": 12.032,
+   "start": 57.751
+  },
+  {
+   "para": 3,
+   "sent": 0,
+   "text": "Eight stage views expose the whole pipeline: the control flow graph, the S S A form, the optimized I R, the W A T text and the binary hex dump.",
+   "dur": 9.557,
+   "start": 70.533
+  },
+  {
+   "para": 3,
+   "sent": 1,
+   "text": "The passes tab renders a line diff per pass, and the graph tab draws clickable flow and dominator tree views with phi edge copies lowered to local get and set sequences.",
+   "dur": 11.717,
+   "start": 80.39
+  },
+  {
+   "para": 4,
+   "sent": 0,
+   "text": "The verify tab instantiates the module at O zero, O one and O two in the browser engine and compares every result against the interpreter on a fixed input grid.",
+   "dur": 11.035,
+   "start": 92.857
+  },
+  {
+   "para": 4,
+   "sent": 1,
+   "text": "Rows show run counts, fingerprints and byte sizes, so an optimizer bug cannot hide.",
+   "dur": 5.76,
+   "start": 104.192
+  },
+  {
+   "para": 5,
+   "sent": 0,
+   "text": "Exports produce module dot wasm, a W A T rendering, a compile report and a deterministic J S O N proof, and the U R L hash restores the full compiler state.",
+   "dur": 10.514,
+   "start": 110.701
+  },
+  {
+   "para": 5,
+   "sent": 1,
+   "text": "Four hundred forty one Node tests pass with zero failures, re verified inside this recording run.",
+   "dur": 6.834,
+   "start": 121.515
+  },
+  {
+   "para": 5,
+   "sent": 2,
+   "text": "S S A Wasm Forge. A compiler you can watch think.",
+   "dur": 3.233,
+   "start": 128.649
+  }
+ ]
+}

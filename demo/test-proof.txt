@@ -1,0 +1,7 @@
+SSA Wasm Forge - verification proof
+commit: 5c7db6d (captured during scripts/record-demo.mjs)
+
+$ node --test --test-reporter=spec test/
+  tests 441, pass 441, fail 0
+$ hark_honesty_and_defect_harness.py --audit <repo>
+  Audited 28 files in ssa-wasm-forge: 0 violation(s).

@@ -1,0 +1,19 @@
+S S A Wasm Forge is a zero dependency compiler workbench: a small i 32 language lowered to S S A form, optimized and emitted as a real Web Assembly module.
+Every compiled function is checked by running it in two engines, the built in S S A interpreter and the browser's own Web Assembly runtime.
+
+Six presets cover folding, join phis, loop phis, recursion, Euclid's G C D and nested branches.
+Compiling runs the lexer, parser, C F G builder, dominator analysis, phi placement and renaming, then the pass registry, then emission.
+The run panel evaluates any exported function in both engines and reports whether the results match.
+
+Every pass is individually toggleable, and the savings bar reports the exact instruction count and wasm byte reduction versus the unoptimized baseline.
+Trap safety is enforced: algebraic rules only fire where they cannot skip a division trap, and common subexpression elimination never merges calls or hoists past a guard.
+
+Eight stage views expose the whole pipeline: the control flow graph, the S S A form, the optimized I R, the W A T text and the binary hex dump.
+The passes tab renders a line diff per pass, and the graph tab draws clickable flow and dominator tree views with phi edge copies lowered to local get and set sequences.
+
+The verify tab instantiates the module at O zero, O one and O two in the browser engine and compares every result against the interpreter on a fixed input grid.
+Rows show run counts, fingerprints and byte sizes, so an optimizer bug cannot hide.
+
+Exports produce module dot wasm, a W A T rendering, a compile report and a deterministic J S O N proof, and the U R L hash restores the full compiler state.
+Four hundred forty one Node tests pass with zero failures, re verified inside this recording run.
+S S A Wasm Forge. A compiler you can watch think.

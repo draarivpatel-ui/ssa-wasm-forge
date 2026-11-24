@@ -1,0 +1,28 @@
+[Script Info]
+Title: ssa-wasm-forge demo captions
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Helvetica,42,&H00FFFFFF,&H000019FF,&H88141414,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,2,120,120,46,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.52,0:00:11.60,Cap,,0,0,0,,S S A Wasm Forge is a zero dependency compiler workbench: a small i 32 language lowered to S S A form, optimized and emitted as a real Web Assembly module.
+Dialogue: 0,0:00:11.77,0:00:21.54,Cap,,0,0,0,,Every compiled function is checked by running it in two engines, the built in S S A interpreter and the browser's own Web Assembly runtime.
+Dialogue: 0,0:00:22.16,0:00:28.80,Cap,,0,0,0,,Six presets cover folding, join phis, loop phis, recursion, Euclid's G C D and nested branches.
+Dialogue: 0,0:00:28.97,0:00:38.50,Cap,,0,0,0,,Compiling runs the lexer, parser, C F G builder, dominator analysis, phi placement and renaming, then the pass registry, then emission.
+Dialogue: 0,0:00:38.67,0:00:45.91,Cap,,0,0,0,,The run panel evaluates any exported function in both engines and reports whether the results match.
+Dialogue: 0,0:00:46.53,0:00:57.50,Cap,,0,0,0,,Every pass is individually toggleable, and the savings bar reports the exact instruction count and wasm byte reduction versus the unoptimized baseline.
+Dialogue: 0,0:00:57.67,0:01:09.83,Cap,,0,0,0,,Trap safety is enforced: algebraic rules only fire where they cannot skip a division trap, and common subexpression elimination never merges calls or hoists past a guard.
+Dialogue: 0,0:01:10.45,0:01:20.14,Cap,,0,0,0,,Eight stage views expose the whole pipeline: the control flow graph, the S S A form, the optimized I R, the W A T text and the binary hex dump.
+Dialogue: 0,0:01:20.31,0:01:32.16,Cap,,0,0,0,,The passes tab renders a line diff per pass, and the graph tab draws clickable flow and dominator tree views with phi edge copies lowered to local get and set sequences.
+Dialogue: 0,0:01:32.78,0:01:43.94,Cap,,0,0,0,,The verify tab instantiates the module at O zero, O one and O two in the browser engine and compares every result against the interpreter on a fixed input grid.
+Dialogue: 0,0:01:44.11,0:01:50.00,Cap,,0,0,0,,Rows show run counts, fingerprints and byte sizes, so an optimizer bug cannot hide.
+Dialogue: 0,0:01:50.62,0:02:01.26,Cap,,0,0,0,,Exports produce module dot wasm, a W A T rendering, a compile report and a deterministic J S O N proof, and the U R L hash restores the full compiler state.
+Dialogue: 0,0:02:01.44,0:02:08.40,Cap,,0,0,0,,Four hundred forty one Node tests pass with zero failures, re verified inside this recording run.
+Dialogue: 0,0:02:08.57,0:02:11.93,Cap,,0,0,0,,S S A Wasm Forge. A compiler you can watch think.
