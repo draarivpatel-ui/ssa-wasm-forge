@@ -84,7 +84,7 @@ results compared on screen.
 npm test
 ```
 
-`node --test` over the `test/` directory: **436 tests, all passing.**
+`node --test` over the `test/` directory: **441 tests, all passing.**
 Coverage includes lexer, parser, CFG, dominators, phi placement, SSA
 verification, every optimization pass (including trap-safety and
 sibling-isolation cases), per-pass traces, the CFG/dominator graph API,
