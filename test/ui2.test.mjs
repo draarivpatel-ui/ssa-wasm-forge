@@ -13,6 +13,17 @@ async function fresh(opts) {
   return app;
 }
 
+/* WebAssembly compilation resolves on later event loop turns, and how many
+   it needs depends on machine load. Wait for the observable result instead
+   of assuming a fixed tick count, so the verifier tests cannot flake. */
+async function waitFor(app, predicate, label) {
+  for (let i = 0; i < 2000; i += 1) {
+    if (predicate()) return;
+    await app.tick();
+  }
+  assert.fail('timed out waiting for ' + label);
+}
+
 /* pass bar */
 test('optbar renders a toggle per registered pass', async () => {
   const app = await fresh();
@@ -179,34 +190,38 @@ test('switching graph function redraws the graph', async () => {
 /* cross level verifier tab */
 test('verify tab matrix has a row per function per level', async () => {
   const app = await fresh();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => app.document.querySelectorAll('#verify-table tr').length === 1 + 2 * 3, 'verify matrix rows');
   const rows = app.document.querySelectorAll('#verify-table tr');
   assert.equal(rows.length, 1 + 2 * 3);
 });
 test('verify summary reports all runs matching', async () => {
   const app = await fresh();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => /all match the O0 interpreter/.test(app.get('verify-summary').textContent), 'matching summary');
   assert.match(app.get('verify-summary').textContent, /all match the O0 interpreter/);
 });
 test('verify matrix rows show byte sizes and fingerprints', async () => {
   const app = await fresh();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => /\d+ B/.test(app.get('verify-table').textContent) &&
+    /[0-9a-f]{8}/.test(app.get('verify-table').textContent), 'matrix cells');
   const text = app.get('verify-table').textContent;
   assert.match(text, /\d+ B/);
   assert.match(text, /[0-9a-f]{8}/);
 });
 test('verify marks each level row with a result', async () => {
   const app = await fresh();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => {
+    const rows = [...app.document.querySelectorAll('#verify-table tr')].slice(1);
+    return rows.length === 2 * 3 && rows.every(r => r.classList.contains('pass'));
+  }, 'verdict rows');
   const rows = [...app.document.querySelectorAll('#verify-table tr')].slice(1);
   for (const r of rows) assert.ok(r.classList.contains('pass') || r.classList.contains('fail'));
   assert.ok(rows.every(r => r.classList.contains('pass')));
 });
 test('re-verify button reruns the matrix', async () => {
   const app = await fresh();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => /all match the O0 interpreter/.test(app.get('verify-summary').textContent), 'first matrix');
   app.get('btn-reverify').click();
-  for (let i = 0; i < 6; i++) await app.tick();
+  await waitFor(app, () => /all match|verifying/.test(app.get('verify-summary').textContent), 'rerun matrix');
   assert.match(app.get('verify-summary').textContent, /all match|verifying/);
 });
 

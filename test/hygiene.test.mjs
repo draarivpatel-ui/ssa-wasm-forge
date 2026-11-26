@@ -110,3 +110,18 @@ test('no node_modules required by source', () => {
   const src = read(path.join(dir, 'src/ssa.js')) + read(path.join(dir, 'app.js'));
   assert.ok(!/from\s+['"](?!\.\/)[^'"]+['"]/.test(src), 'bare module import found');
 });
+
+test('no generic div carries an author name without an explicit role', () => {
+  const html = read(path.join(dir, 'index.html'));
+  const offenders = [...html.matchAll(/<div\b[^>]*>/g)]
+    .map(m => m[0])
+    .filter(tag => /\baria-label=|\baria-labelledby=/.test(tag))
+    .filter(tag => !/\brole=/.test(tag));
+  assert.deepEqual(offenders, [], 'a generic div has a prohibited author name');
+});
+
+test('named readout and run containers expose role=group', () => {
+  const html = read(path.join(dir, 'index.html'));
+  assert.ok(/<div class="runbox" role="group" aria-label="Differential run">/.test(html));
+  assert.ok(/<div class="stats" id="stats" role="group" aria-label="Optimization statistics"><\/div>/.test(html));
+});

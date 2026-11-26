@@ -67,7 +67,7 @@
     <label class="pane-label" for="source">Source</label>
     <textarea id="source" spellcheck="false" rows="18" aria-describedby="err"></textarea>
     <div id="err" class="err" role="alert"></div>
-    <div class="runbox" aria-label="Differential run">
+    <div class="runbox" role="group" aria-label="Differential run">
       <label for="fn-select">Function</label>
       <select id="fn-select"></select>
       <label for="args-input">Arguments</label>
@@ -108,7 +108,7 @@
       <div id="verify-table" class="verify-table"></div>
       <button type="button" id="btn-reverify">Re-run verifier</button>
     </div>
-    <div class="stats" id="stats" aria-label="Optimization statistics"></div>
+    <div class="stats" id="stats" role="group" aria-label="Optimization statistics"></div>
   </section>
 </main>
 
