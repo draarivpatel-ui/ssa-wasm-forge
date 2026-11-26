@@ -321,3 +321,72 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 2px 0;
 }
 #btn-reverify { font-size: 12px; }
+
+
+@media print {
+  @page { margin: 11mm; }
+  :root {
+    color-scheme: light;
+    --bg:#fff; --panel:#fff; --panel2:#fff; --edge:#777; --ink:#111; --dim:#444;
+  }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  html, body {
+    background: #fff !important;
+    color: #111 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body::before, body::after { display: none !important; }
+  main, section, article, aside, header, footer, div, form, fieldset, table, thead, tbody, tr, th, td {
+    background-image: none !important;
+    background-color: transparent !important;
+  }
+  h1, h2, h3, h4, p, li, dt, dd, th, td, caption, label, legend, summary, small, strong, span, div, output, code, pre {
+    color: #111 !important;
+  }
+  section, article, aside, fieldset, table, th, td, pre, hr {
+    border-color: #777 !important;
+  }
+  a { color: inherit !important; text-decoration: none !important; }
+  .skip, .skip-link, nav, button, input, select, textarea, .controls, .optbar, .tabs, .actions { display: none !important; }
+  .panels, .editor-pane, .view-pane, .stage, .graph-stage {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  .editor-pane, .view-pane, .stats, section {
+    background: #fff !important;
+    color: #111 !important;
+    border-color: #777 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  .stage, .graph-host, .verify-table, pre, [class*="scroll"] {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+  table { width: 100% !important; border-collapse: collapse !important; font-size: 8.5pt !important; }
+  th, td { white-space: normal !important; overflow-wrap: anywhere !important; }
+  pre, code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
+  img, canvas, svg { max-width: 100% !important; height: auto !important; }
+.topbar { border-bottom: 1.5pt solid #111 !important; }
+  #source { min-height: 0 !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
