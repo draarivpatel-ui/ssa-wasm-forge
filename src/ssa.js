@@ -1839,7 +1839,7 @@ function b64urlEncode(str) {
 }
 function b64urlDecode(str) {
   const s = String(str);
-  if (!/^[A-Za-z0-9\-_]*$/.test(s)) return null;
+  if (!/^[A-Za-z0-9\-_]*$/.test(s) || s.length % 4 === 1) return null;
   const bytes = [];
   for (let i = 0; i < s.length; i += 4) {
     const c = [0, 1, 2, 3].map(k => i + k < s.length ? B64URL.indexOf(s[i + k]) : 0);
@@ -1849,7 +1849,7 @@ function b64urlDecode(str) {
     if (i + 3 < s.length) bytes.push(x & 255);
   }
   try {
-    return new TextDecoder().decode(Uint8Array.from(bytes));
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
   } catch (e) { return null; }
 }
 

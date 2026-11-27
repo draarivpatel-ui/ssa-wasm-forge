@@ -102,6 +102,17 @@ test('no AI or generator mentions in shipped source', () => {
     assert.ok(!banned.test(read(f)), 'AI mention in ' + f);
   }
 });
+
+test('repository scripts never evaluate strings as code', () => {
+  const scripts = readdirSync(path.join(dir, 'scripts'))
+    .filter(name => /\.(?:mjs|cjs|js)$/.test(name));
+  assert.ok(scripts.length > 0);
+  for (const name of scripts) {
+    const body = read(path.join(dir, 'scripts', name));
+    assert.ok(!/(^|[^\w$])eval\s*\(|new\s+Function\s*\(/.test(body), 'dynamic code evaluation in ' + name);
+  }
+});
+
 test('package test script uses node test runner', () => {
   const pkg = JSON.parse(read(path.join(dir, 'package.json')));
   assert.ok(pkg.scripts.test.includes('node --test'));

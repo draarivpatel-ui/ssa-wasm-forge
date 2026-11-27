@@ -20,6 +20,8 @@ test('b64url alphabet has no url unsafe chars', () => {
 });
 test('b64urlDecode rejects invalid input', () => {
   assert.equal(b64urlDecode('!!!%%%'), null);
+  assert.equal(b64urlDecode('A'), null, 'a one-character final quantum is not valid base64url');
+  assert.equal(b64urlDecode('4aa'), null, 'truncated UTF-8 is rejected instead of replacement-decoded');
 });
 test('b64url empty string roundtrips', () => {
   assert.equal(b64urlDecode(b64urlEncode('')), '');
