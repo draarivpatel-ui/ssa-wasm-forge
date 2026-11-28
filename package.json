@@ -4,7 +4,7 @@
   "description": "Browser workbench that lowers a small i32 language to SSA form, optimizes it, and emits a validated WebAssembly module",
   "type": "commonjs",
   "scripts": {
-    "test": "node --test --test-reporter=spec",
+    "test": "node --test --test-reporter=spec test/*.test.mjs",
     "demo:synth": "node scripts/record-demo.mjs synth",
     "demo:capture": "node scripts/record-demo.mjs capture",
     "demo:check": "node scripts/record-demo.mjs check"
