@@ -6,7 +6,7 @@ run. Every compiled function is checked by running it in two engines: the
 built-in SSA interpreter and the browser's own WebAssembly runtime, with the
 results compared on screen.
 
-**Live demo:** [https://aariv.me/ssa-wasm-forge/](https://aariv.me/ssa-wasm-forge/)
+**Live demo:** [https://aariv.xyz/ssa-wasm-forge/](https://aariv.xyz/ssa-wasm-forge/)
 
 ## The pipeline
 
