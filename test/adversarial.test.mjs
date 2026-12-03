@@ -19,6 +19,15 @@ async function compileInApp(source) {
   return app;
 }
 
+async function waitForStatus(app, pattern) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (pattern.test(app.get('status').textContent)) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.match(app.get('status').textContent, pattern);
+}
+
 /* a01/a05: call arity is checked at compile time, both directions. */
 test('call with too few args is a compile error', () => {
   assert.throws(
@@ -156,13 +165,11 @@ test('pathological nesting produces a clean error not RangeError', () => {
 /* a13: 0- and 3-param functions get real verify runs; no-export runs disabled. */
 test('verify covers a 3-param export with real runs', async () => {
   const app = await compileInApp('export function f(a, b, c) { return a + b + c }');
-  await app.tick(); await app.tick(); await app.tick();
-  assert.match(app.get('status').textContent, /differential pass: 5 runs match/);
+  await waitForStatus(app, /differential pass: 5 runs match/);
 });
 test('verify covers a 0-param export', async () => {
   const app = await compileInApp('export function f() { return 42 }');
-  await app.tick(); await app.tick(); await app.tick();
-  assert.match(app.get('status').textContent, /differential pass: 1 runs match/);
+  await waitForStatus(app, /differential pass: 1 runs match/);
 });
 test('module with no exports offers nothing runnable', async () => {
   const app = await compileInApp('function hidden(a) { return a * 10 }');
