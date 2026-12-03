@@ -1708,6 +1708,7 @@ function compile(source, opts = {}) {
 function compileInner(source, opts = {}) {
   const ast = parse(source);
   const cfgModule = buildCFG(ast);
+  const preSSA = cfgModule.functions.map(f => listCFG(f));
   for (const f of cfgModule.functions) toSSA(f);
   const verifyErrors = [];
   for (const f of cfgModule.functions) verifyErrors.push(...verifySSA(f));
@@ -1724,7 +1725,7 @@ function compileInner(source, opts = {}) {
   const postCount = instrCount(cfgModule);
   const bytes = emitWasm(cfgModule);
   const wat = emitWAT(cfgModule);
-  return { ast, cfg: cfgModule, preOpt, postOpt, stats, bytes, wat, verifyErrors,
+  return { ast, cfg: cfgModule, preSSA, preOpt, postOpt, stats, bytes, wat, verifyErrors,
     passes, passTrace: trace, unoptBytes, unoptWat, preCount, postCount };
 }
 

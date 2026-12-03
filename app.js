@@ -191,7 +191,7 @@ function renderSavings() {
 
 function renderStages() {
   if (!compiled) return;
-  $('pane-cfg').textContent = compiled.preOpt.join('\n\n');
+  $('pane-cfg').textContent = compiled.preSSA.join('\n\n');
   $('pane-ssa').textContent = compiled.preOpt.join('\n\n');
   $('pane-opt').textContent = compiled.postOpt.join('\n\n');
   $('pane-wat').textContent = compiled.wat;

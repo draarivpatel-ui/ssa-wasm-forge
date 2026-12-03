@@ -29,6 +29,20 @@ test('first preset is compiled on boot', async () => {
   assert.ok(app.get('stats').textContent.includes('folded'));
 });
 
+test('cfg and ssa panes show distinct pipeline stages', async () => {
+  const app = await fresh();
+  const chips = app.document.querySelectorAll('.chip');
+  chips[1].click();
+  await app.tick(); await app.tick();
+  const cfgText = app.get('pane-cfg').textContent;
+  const ssaText = app.get('pane-ssa').textContent;
+  assert.ok(cfgText.length > 0);
+  assert.ok(ssaText.length > 0);
+  assert.notEqual(cfgText, ssaText);
+  assert.ok(!cfgText.includes(' = phi '), 'CFG pane must remain pre SSA');
+  assert.ok(ssaText.includes(' = phi '), 'SSA pane must include phi nodes');
+});
+
 test('clicking a chip swaps the source', async () => {
   const app = await fresh();
   const chips = app.document.querySelectorAll('.chip');

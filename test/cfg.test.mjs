@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, buildCFG } from '../src/ssa.js';
+import { parse, buildCFG, compile } from '../src/ssa.js';
 
 const cfg = s => buildCFG(parse(s)).functions[0];
 
@@ -113,4 +113,13 @@ test('if chain shares the outer join correctly', () => {
 test('expression statement call survives cfg build', () => {
   const f = cfg('function f() { g(3) } function g(x) { return x }');
   assert.ok(f.blocks[0].instrs.some(i => i.op === 'call'));
+});
+test('compile preserves the pre SSA CFG apart from the SSA listing', () => {
+  const src = 'export function f(x) { let r = 0; if x { r = 1 } else { r = 2 } return r }';
+  const c = compile(src, { level: 'O0' });
+  assert.equal(c.preSSA.length, 1);
+  assert.equal(c.preOpt.length, 1);
+  assert.notEqual(c.preSSA[0], c.preOpt[0]);
+  assert.ok(!c.preSSA[0].includes(' = phi '), 'pre SSA CFG must not contain phi nodes');
+  assert.ok(c.preOpt[0].includes(' = phi '), 'SSA listing must contain phi nodes');
 });

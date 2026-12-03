@@ -96,6 +96,13 @@ test('logical operators parse as binary', () => {
   const e = ast('function f() { return a && b || c }').funcs[0].body[0].value;
   assert.equal(e.op, '||');
 });
+test('documented custom precedence binds logical operators above addition', () => {
+  const e = ast('function f() { return 1 + 2 && 0 }').funcs[0].body[0].value;
+  assert.equal(e.op, '+');
+  assert.equal(e.b.op, '&&');
+  assert.equal(e.b.a.value, 2);
+  assert.equal(e.b.b.value, 0);
+});
 test('double negation parses', () => {
   const e = ast('function f() { return !!x }').funcs[0].body[0].value;
   assert.equal(e.a.kind, 'un');

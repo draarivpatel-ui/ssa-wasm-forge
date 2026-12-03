@@ -2,9 +2,9 @@
 
 A zero-dependency browser workbench that lowers a small i32 language to SSA
 form, optimizes it, and emits a real WebAssembly module you can download and
-run. Every compiled function is checked by running it in two engines: the
-built-in SSA interpreter and the browser's own WebAssembly runtime, with the
-results compared on screen.
+run. Every exported function is checked on a fixed sample grid by running it
+in two engines: the built-in SSA interpreter and the browser's own WebAssembly
+runtime, with the results compared on screen.
 
 **Live demo:** [https://aariv.me/ssa-wasm-forge/](https://aariv.me/ssa-wasm-forge/)
 
@@ -75,6 +75,13 @@ results compared on screen.
   `INT_MIN % -1` evaluates to 0, matching the WebAssembly spec.
 - `&&` and `||` normalize operands before combining so results are always
   0 or 1, never a bitwise mask.
+- Operator precedence is intentionally custom and not JavaScript or C order:
+  unary operators bind first; `*`, `/`, `%`, bitwise operators, `&&`, and `||`
+  share one left-associative tier; `+` and `-` are lower; comparisons are lower
+  still. For example `1 + 2 && 0` means `1 + (2 && 0)` and evaluates to 1.
+- `&&` and `||` are eager, not short-circuiting. Both operands are always
+  evaluated, so `0 && (1 / 0)` traps. Parentheses are recommended whenever
+  mixing arithmetic, bitwise, and logical operators.
 - Single-key shortcuts can be toggled off (WCAG 2.1.4) and focus is always
   visible (WCAG 2.4.7). The page runs fully offline under a strict CSP.
 
@@ -84,7 +91,10 @@ results compared on screen.
 npm test
 ```
 
-`node --test` over the `test/` directory: **449 tests, all passing.**
+`node scripts/run-tests.mjs` passes every `test/*.test.mjs` file explicitly
+to Node's test runner. Node 22 or newer is the supported target. The
+current suite is **456 tests, all passing** when run on Node 26; no separate
+Node 22 portability run is claimed here.
 Coverage includes lexer, parser, CFG, dominators, phi placement, SSA
 verification, every optimization pass (including trap-safety and
 sibling-isolation cases), per-pass traces, the CFG/dominator graph API,

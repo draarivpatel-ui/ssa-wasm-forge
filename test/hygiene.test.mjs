@@ -113,9 +113,14 @@ test('repository scripts never evaluate strings as code', () => {
   }
 });
 
-test('package test script uses node test runner', () => {
+test('package test script uses explicit test files and declares a Node target', () => {
   const pkg = JSON.parse(read(path.join(dir, 'package.json')));
-  assert.ok(pkg.scripts.test.includes('node --test'));
+  assert.equal(pkg.scripts.test, 'node scripts/run-tests.mjs');
+  assert.equal(pkg.engines.node, '>=22');
+  const runner = read(path.join(dir, 'scripts', 'run-tests.mjs'));
+  assert.ok(runner.includes("'--test'"));
+  assert.ok(runner.includes('readdirSync'));
+  assert.ok(!pkg.scripts.test.includes('test/'));
 });
 test('no node_modules required by source', () => {
   const src = read(path.join(dir, 'src/ssa.js')) + read(path.join(dir, 'app.js'));

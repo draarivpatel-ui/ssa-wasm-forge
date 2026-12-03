@@ -21,7 +21,9 @@ const PROGRAMS = {
   phiSwap: ['export function f(n) { let a = 1; let b = 0; while n > 0 { let t = a; a = b; b = t + b; n = n - 1 } return b }', [[1], [3], [10]]],
   nestedLoops: ['export function f(n) { let i = 0; let c = 0; while i < n { let j = 0; while j < i { c = c + 1; j = j + 1 } i = i + 1 } return c }', [[0], [5], [9]]],
   earlyRet: ['export function f(n) { let i = 0; while i < 100 { if i == n { return i } i = i + 1 } return 0 - 1 }', [[5], [99], [150]]],
-  logic: ['export function f(a, b) { return (a && b) + (a || b) + (a && 0) + (a || 1) }', [[0, 0], [1, 0], [-1, -1]]]
+  logic: ['export function f(a, b) { return (a && b) + (a || b) + (a && 0) + (a || 1) }', [[0, 0], [1, 0], [-1, -1]]],
+  logicPrecedence: ['export function f() { return 1 + 2 && 0 }', [[]]],
+  eagerLogicTrap: ['export function f() { return 0 && (1 / 0) }', [[]]]
 };
 
 const LEVELS = ['O0', 'O1', 'O2'];
@@ -52,6 +54,16 @@ for (const [pname, [src, cases]] of Object.entries(PROGRAMS)) {
     }
   });
 }
+
+test('logical precedence matches the documented custom order', () => {
+  const c = compile(PROGRAMS.logicPrecedence[0], { level: 'O0' });
+  assert.equal(interpret(c.cfg, 'f', []), 1);
+});
+
+test('eager logical operands trap even when the other side is zero', () => {
+  const c = compile(PROGRAMS.eagerLogicTrap[0], { level: 'O0' });
+  assert.throws(() => interpret(c.cfg, 'f', []), /trap/);
+});
 
 test('every preset compiles at all three levels and validates', () => {
   for (const p of PRESETS) {
