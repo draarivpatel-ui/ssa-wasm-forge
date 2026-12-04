@@ -36,6 +36,7 @@ let runGen = 0;
 let verifyGen = 0;
 let variants = {};
 let verifyMatrix = [];
+let matrixTask = null;
 let graphMode = 'cfg';
 let graphFn = null;
 let selectedBlock = null;
@@ -150,7 +151,7 @@ function doCompile() {
     renderGraph();
     renderVerify();
     renderRun();
-    scheduleMatrix();
+    matrixTask = scheduleMatrix();
     writeHash();
   } catch (e) {
     compiled = null;
@@ -833,6 +834,119 @@ document.addEventListener('keydown', e => {
   else if (k === 'enter') { /* no-op */ }
 });
 
+/* ------------------------------------------------------------------ *
+ * Judge demo: a paced tour that compiles every preset through the real
+ * pipeline and adds up what the compiler and the differential verifier
+ * actually did. No total is preset; each is summed from compile results
+ * and verifier rows produced during the tour.
+ * ------------------------------------------------------------------ */
+const demoBtn = $('btn-demo');
+const demoProof = $('demoProof');
+const DEMO_MS = 30000;
+const DEMO_TABS = ['cfg', 'ssa', 'opt', 'passes', 'graph', 'wat', 'bin', 'verify'];
+let demoRunning = false;
+
+const clockNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+  ? performance.now() : Date.now());
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function demoText(id, text) {
+  const el = $(id);
+  if (el) el.textContent = text;
+}
+
+function demoSay(text, state) {
+  demoText('demoStatus', text);
+  if (demoProof) demoProof.className = 'demo ' + state;
+}
+
+function paintDemo(totals) {
+  demoText('demoPrograms', totals.programs + ' of ' + PRESETS.length);
+  demoText('demoInstrs', (totals.instrsBefore - totals.instrsAfter) + ' of ' + totals.instrsBefore);
+  demoText('demoBytes', (totals.bytesBefore - totals.bytesAfter) + ' of ' + totals.bytesBefore);
+  demoText('demoRuns', totals.runs + (totals.skipped ? ' (' + totals.skipped + ' over budget skipped)' : ''));
+  demoText('demoMismatches', String(totals.mismatches));
+}
+
+async function runJudgeDemo() {
+  if (demoRunning || !demoBtn) return;
+  demoRunning = true;
+  demoBtn.disabled = true;
+  const saved = { source: sourceEl.value, passes: chosenPasses(), tab: activeTab };
+  const totals = { programs: 0, failed: 0, instrsBefore: 0, instrsAfter: 0, bytesBefore: 0, bytesAfter: 0,
+    runs: 0, mismatches: 0, skipped: 0 };
+  /* One time slot per preset plus one slot to hold the verifier. */
+  const slot = DEMO_MS / (PRESETS.length + 1);
+  const started = clockNow();
+  try {
+    for (let i = 0; i < PRESETS.length; i += 1) {
+      const preset = PRESETS[i];
+      demoSay('Compiling ' + preset.name + ' (' + (i + 1) + ' of ' + PRESETS.length +
+        ') at O2 and running its O0, O1 and O2 WebAssembly against the interpreter.', 'running');
+      sourceEl.value = preset.source;
+      setActiveChip(preset.id);
+      setPassChecks(OPT_LEVELS.O2);
+      doCompile();
+      const task = matrixTask;
+      if (compiled) {
+        totals.programs += 1;
+        totals.instrsBefore += compiled.preCount.instrs + compiled.preCount.phis;
+        totals.instrsAfter += compiled.postCount.instrs + compiled.postCount.phis;
+        totals.bytesBefore += compiled.unoptBytes.length;
+        totals.bytesAfter += compiled.bytes.length;
+      } else {
+        totals.failed += 1;
+      }
+      activateTab(DEMO_TABS[(2 * i) % DEMO_TABS.length]);
+      await task;
+      /* A compile started outside the tour invalidates these rows. */
+      if (matrixTask === task) {
+        for (const row of verifyMatrix) {
+          totals.runs += row.checks;
+          totals.mismatches += row.fails;
+          totals.skipped += row.skipped;
+        }
+      }
+      paintDemo(totals);
+      await wait(slot / 2);
+      activateTab(DEMO_TABS[(2 * i + 1) % DEMO_TABS.length]);
+      await wait(slot / 2);
+    }
+    demoSay('All presets are compiled. Holding the cross-level verifier while the totals are confirmed.', 'running');
+    activateTab('verify');
+    const remaining = DEMO_MS - (clockNow() - started);
+    if (remaining > 0) await wait(remaining);
+
+    /* Hand the workbench back in the state it had before the tour. */
+    sourceEl.value = saved.source;
+    setPassChecks(saved.passes);
+    const savedPreset = PRESETS.find(p => p.source === saved.source);
+    setActiveChip(savedPreset ? savedPreset.id : null);
+    doCompile();
+    activateTab(saved.tab);
+
+    const elapsed = ((clockNow() - started) / 1000).toFixed(1);
+    demoText('demoElapsed', elapsed + ' s');
+    const checked = totals.runs > 0;
+    const ok = checked && totals.mismatches === 0 && totals.failed === 0;
+    const summary = totals.programs + ' of ' + PRESETS.length + ' programs compiled, ' +
+      (totals.instrsBefore - totals.instrsAfter) + ' of ' + totals.instrsBefore + ' instructions and ' +
+      (totals.bytesBefore - totals.bytesAfter) + ' of ' + totals.bytesBefore + ' WebAssembly bytes removed, ' +
+      totals.runs + ' WebAssembly runs across O0, O1 and O2' +
+      (checked ? (totals.mismatches ? ' with ' + totals.mismatches + ' mismatches' : ', all matching the interpreter')
+        : ' (no WebAssembly run completed)') +
+      ', in ' + elapsed + ' seconds. Your source and pass selection are restored.';
+    if (ok) demoSay('Verified: ' + summary, 'pass');
+    else demoSay((checked ? 'Demo finished with a mismatch: ' : 'Demo finished unverified: ') + summary, 'fail');
+  } catch (e) {
+    demoSay('Demo stopped: ' + e.message, 'fail');
+  } finally {
+    demoRunning = false;
+    demoBtn.disabled = false;
+  }
+}
+if (demoBtn) demoBtn.addEventListener('click', runJudgeDemo);
+
 /* Boot: a valid state hash restores source, pass selection and tab
    before the first compile; anything malformed falls back to the
    first preset at full optimization. */
@@ -846,5 +960,5 @@ if (bootState && bootState.tab && TABS.includes(bootState.tab)) activateTab(boot
 doCompile();
 
 /* Test hook: the dom harness reads this to drive the app. */
-if (typeof window !== 'undefined') window.__app = { doCompile, renderRun, activateTab, scheduleMatrix, renderGraph };
+if (typeof window !== 'undefined') window.__app = { doCompile, renderRun, activateTab, scheduleMatrix, renderGraph, runJudgeDemo };
 })();

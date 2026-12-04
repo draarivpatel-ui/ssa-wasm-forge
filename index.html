@@ -21,6 +21,25 @@
   <div class="verdict" id="verify-badge" role="status" aria-live="polite">not compiled</div>
 </header>
 
+<section class="intro" aria-labelledby="problemStatement">
+  <p class="problem" id="problemStatement">Optimizing compilers are a black box: when a pass folds, merges, or deletes code, a listing cannot show whether the program still behaves the same way; SSA Wasm Forge lowers source to SSA, shows every pass as a diff, and runs the optimized WebAssembly against an interpreter to prove it.</p>
+  <div class="demo" id="demoProof" role="group" aria-labelledby="demoTitle">
+    <div class="demo-head">
+      <h2 id="demoTitle">Live proof</h2>
+      <button id="btn-demo" type="button" aria-describedby="demoStatus" aria-controls="demoMetrics">Run 30s Judge Demo</button>
+    </div>
+    <p class="demo-status" id="demoStatus" role="status" aria-live="polite" aria-atomic="true">Press Run 30s Judge Demo to compile all six example programs, optimize each one, and check every optimized WebAssembly module against the interpreter.</p>
+    <dl class="demo-grid" id="demoMetrics">
+      <div><dt>Programs compiled</dt><dd id="demoPrograms">pending</dd></div>
+      <div><dt>Instructions removed</dt><dd id="demoInstrs">pending</dd></div>
+      <div><dt>Wasm bytes removed</dt><dd id="demoBytes">pending</dd></div>
+      <div><dt>Wasm runs checked</dt><dd id="demoRuns">pending</dd></div>
+      <div><dt>Mismatches</dt><dd id="demoMismatches">pending</dd></div>
+      <div><dt>Elapsed</dt><dd id="demoElapsed">pending</dd></div>
+    </dl>
+  </div>
+</section>
+
 <nav class="controls" aria-label="Compiler controls">
   <div class="presets" id="presets" role="group" aria-label="Example programs"></div>
   <div class="actions">

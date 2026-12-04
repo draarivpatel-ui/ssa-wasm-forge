@@ -78,6 +78,14 @@ runtime, with the results compared on screen.
   reports whether the results match.
 - Six presets cover folding, join phis, loop phis, recursion, Euclid's
   gcd, and nested branches.
+- **Run 30s Judge Demo.** One click compiles all six presets at O2, waits
+  for each real O0/O1/O2 `WebAssembly.instantiate` verifier matrix, and
+  adds up what happened: programs compiled, instructions and wasm bytes
+  removed, WebAssembly runs checked, and mismatches. The tour steps
+  through the stage views while it runs, then restores the source and
+  pass selection that were on screen before it started. Every total is
+  summed from compile results and verifier rows produced during the
+  tour.
 - The URL hash encodes source, pass selection and active tab, so a
   compiler state restores exactly on reload or share.
 - Exports: `module.wasm`, `module.wat`, a JSON compile report, and a

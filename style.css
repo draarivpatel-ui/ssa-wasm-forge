@@ -150,6 +150,76 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--dim);
 }
 
+/* Problem statement and judge demo proof card */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+.problem {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.demo {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--panel2);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+.demo.running { border-color: var(--accent); }
+.demo.pass { border-color: var(--good); }
+.demo.fail { border-color: var(--bad); }
+
+.demo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.demo-head h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--dim); }
+#btn-demo { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.demo-status {
+  margin: 0 0 8px;
+  min-height: 18px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.demo.pass .demo-status { color: var(--good); }
+.demo.fail .demo-status { color: var(--bad); }
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.demo-grid dt { font-size: 11px; color: var(--dim); }
+.demo-grid dd {
+  margin: 0;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+  .intro { grid-template-columns: 1fr; }
+  .demo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Optimization pass bar */
 .optbar {
   display: flex;
