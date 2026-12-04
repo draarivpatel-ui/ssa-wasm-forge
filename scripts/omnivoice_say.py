@@ -15,6 +15,7 @@ file with durations, rms and seconds-per-word outlier flags. The model loads
 once per invocation, so keep the whole job in one file.
 """
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,8 +23,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-REF = Path.home() / "Hub/personal/DDC Portfolio - Aariv Patel/Club Materials/Video/voice-ref.wav"
-REF_TEXT = REF.with_name("voice-ref.txt").read_text().strip()
+_ref_env = os.environ.get("OMNIVOICE_REF_WAV")
+REF = Path(_ref_env) if _ref_env else Path("voice-ref.wav")
+REF_TEXT = REF.with_name("voice-ref.txt").read_text().strip() if REF.with_name("voice-ref.txt").exists() else ""
 MODEL = "mlx-community/OmniVoice-bf16"
 
 
