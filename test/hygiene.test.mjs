@@ -38,8 +38,11 @@ test('no external URLs in shipped files', () => {
   /* The SVG XML namespace is an identifier string, not a fetched
      resource; createElementNS requires it and nothing downloads it. */
   const XMLNS = 'http://www.w3.org/2000/svg';
+  // The social preview image is named by its first-party absolute URL because link
+  // crawlers need one; the page itself never requests it. Anything else stays banned.
+  const PREVIEW = 'https://aariv.xyz/ssa-wasm-forge/docs/og-preview.png';
   for (const f of [path.join(dir, 'index.html'), path.join(dir, 'style.css'), path.join(dir, 'app.js')]) {
-    const body = read(f).split(XMLNS).join('');
+    const body = read(f).split(XMLNS).join('').split(PREVIEW).join('');
     assert.ok(!/https?:\/\//.test(body), 'external URL in ' + f);
   }
 });
