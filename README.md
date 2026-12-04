@@ -1,5 +1,10 @@
 # SSA Wasm Forge
 
+**Problem in one sentence:** Compiler optimizations are easy to write but
+hard to trust, so SSA Wasm Forge treats every emitted WebAssembly module as
+evidence that must be differentially checked against the SSA semantics that
+produced it.
+
 A zero-dependency browser workbench that lowers a small i32 language to SSA
 form, optimizes it, and emits a real WebAssembly module you can download and
 run. Every exported function is checked on a fixed sample grid by running it
@@ -7,6 +12,20 @@ in two engines: the built-in SSA interpreter and the browser's own WebAssembly
 runtime, with the results compared on screen.
 
 **Live demo:** [https://aariv.xyz/ssa-wasm-forge/](https://aariv.xyz/ssa-wasm-forge/)
+
+## Demo and proof artifacts
+
+- [Narrated demo video](demo/ssa-wasm-forge-demo.mp4): committed 1080p
+  walkthrough of compilation, optimization, graph inspection, exports, and
+  verification.
+- [Demo script and reproduction pipeline](demo/SCRIPT.md): exact narration,
+  timing, capture, and local reproduction notes.
+- [Captured verification proof](demo/test-proof.txt): recorded test-suite
+  and audit output shown in the video.
+- [On-screen proof card](demo/proof.html): rendered verification evidence
+  used by the capture pipeline.
+- [Companion captions](demo/ssa-wasm-forge-demo.srt): upload-ready captions
+  for the narrated video.
 
 ## The pipeline
 
@@ -84,6 +103,12 @@ runtime, with the results compared on screen.
   mixing arithmetic, bitwise, and logical operators.
 - Single-key shortcuts can be toggled off (WCAG 2.1.4) and focus is always
   visible (WCAG 2.4.7). The page runs fully offline under a strict CSP.
+
+## AI assistance disclosure
+
+AI assistance was used to help draft implementation, test, documentation,
+and demo artifacts. The author directed the design, reviewed the result, and
+remains responsible for the submitted artifact and its correctness claims.
 
 ## Tests
 
