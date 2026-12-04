@@ -1,5 +1,5 @@
 {
- "voice": "OmniVoice-bf16 (Aariv voice clone)",
+ "voice": "OmniVoice-bf16 (local reference voice)",
  "seed": 1,
  "sr": 24000,
  "lead": 0.6,

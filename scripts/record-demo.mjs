@@ -10,7 +10,7 @@
 //   node scripts/record-demo.mjs all       synth (if stale) then capture
 //   node scripts/record-demo.mjs check     ffprobe report on the mp4
 //
-// Voiceover uses Aariv's local OmniVoice clone (mlx-community/OmniVoice-bf16,
+// Voiceover uses a local OmniVoice reference voice (mlx-community/OmniVoice-bf16,
 // voice-ref.wav + voice-ref.txt) via scripts/omnivoice_say.py - never macOS
 // `say`. No API keys, no network. The video
 // is recorded by a throwaway headless Chrome with an empty profile inside
@@ -139,7 +139,7 @@ async function synth() {
   await run('ffmpeg', ['-v', 'error', '-y', ...flat, '-filter_complex', `${labels}concat=n=${inputs.length}:v=0:a=1[a]`, '-map', '[a]', '-ar', String(SR), '-ac', '1', '-threads', '4', NARRATION_WAV]);
   const actual = await afDuration(NARRATION_WAV);
   const timing = {
-    voice: 'OmniVoice-bf16 (Aariv voice clone)', seed: OMNI_SEED, sr: SR, lead: LEAD, gap_sent: GAP_SENT, gap_para: GAP_PARA, tail: TAIL,
+    voice: 'OmniVoice-bf16 (local reference voice)', seed: OMNI_SEED, sr: SR, lead: LEAD, gap_sent: GAP_SENT, gap_para: GAP_PARA, tail: TAIL,
     total, wav_seconds: Math.round(actual * 1000) / 1000,
     words: sents.reduce((a, e) => a + e.text.split(/\s+/).length, 0),
     sentences: sents,

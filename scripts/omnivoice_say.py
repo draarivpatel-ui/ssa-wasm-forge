@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aariv's cloned voice with OmniVoice (local, Apple Silicon, mlx-audio).
+"""Local reference-voice synthesis with OmniVoice (local, Apple Silicon, mlx-audio).
 
 Batch TTS for this repo's demo pipeline. Replaces macOS `say`. The reference
 clip is voice-ref.wav plus its exact words in voice-ref.txt (chosen 2026-11-01
